@@ -121,35 +121,14 @@ export default function ReaderToolbar({
     }
   };
 
-  // Zen Mode Auto-Hide logic on idle
+  // Keep controls hidden in Zen Mode until user explicitly taps center or exits Zen Mode
   useEffect(() => {
     if (!settings.zenMode) {
       setIsControlsVisible(true);
-      return;
-    }
-
-    let timeoutId: NodeJS.Timeout;
-    const handleActivity = () => {
-      setIsControlsVisible(true);
-      clearTimeout(timeoutId);
-      timeoutId = setTimeout(() => {
-        setIsControlsVisible(false);
-      }, 3500);
-    };
-
-    window.addEventListener('mousemove', handleActivity);
-    window.addEventListener('touchstart', handleActivity);
-
-    timeoutId = setTimeout(() => {
+    } else {
       setIsControlsVisible(false);
-    }, 3500);
-
-    return () => {
-      clearTimeout(timeoutId);
-      window.removeEventListener('mousemove', handleActivity);
-      window.removeEventListener('touchstart', handleActivity);
-    };
-  }, [settings.zenMode]);
+    }
+  }, [settings.zenMode, setIsControlsVisible]);
 
   return (
     <>

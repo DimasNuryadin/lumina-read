@@ -44,6 +44,7 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
   const [currentPage, setCurrentPage] = useState<number>(initialPage);
   const [totalPages, setTotalPages] = useState<number>(book.totalLocations || 1);
   const [scale, setScale] = useState<number>(1.0);
+  const [pinchRatio, setPinchRatio] = useState<number>(1.0);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [slideDirection, setSlideDirection] = useState<'next' | 'prev'>('next');
   const [isAnimating, setIsAnimating] = useState<boolean>(false);
@@ -64,6 +65,11 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
   } = useReaderStore();
 
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const pinchRef = useRef<{ startDist: number; startScale: number; active: boolean }>({
+    startDist: 0,
+    startScale: 1,
+    active: false,
+  });
 
   // Two-page pairing logic
   const isTwoPage = settings.twoPageSpread;
@@ -74,30 +80,32 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
     : currentPage;
   const rightPage = isTwoPage && leftPage + 1 <= totalPages ? leftPage + 1 : null;
 
-  // Auto-fit scale to viewport helper
+  // Auto-fit scale to viewport helper (fits both width and height proportionally)
   const adjustScaleToFit = useCallback(
     async (twoPagesMode: boolean) => {
       if (!pdfDocRef.current) return;
       try {
         const firstPage = await pdfDocRef.current.getPage(1);
         const rawViewport = firstPage.getViewport({ scale: 1.0 });
-        const availableHeight = Math.max(450, window.innerHeight - 150);
-        const availableWidth = Math.max(600, window.innerWidth - 120);
+        const availableHeight = Math.max(320, window.innerHeight - (settings.zenMode ? 36 : 150));
+        const availableWidth = Math.max(280, window.innerWidth - (window.innerWidth < 640 ? 28 : 136));
 
         if (twoPagesMode) {
           const scaleByWidth = availableWidth / 2 / rawViewport.width;
           const scaleByHeight = availableHeight / rawViewport.height;
-          const fitScale = Math.min(1.15, Math.max(0.42, Math.min(scaleByWidth, scaleByHeight)));
+          const fitScale = Math.min(1.15, Math.max(0.35, Math.min(scaleByWidth, scaleByHeight)));
           setScale(Number(fitScale.toFixed(2)));
         } else {
-          const fitScale = Math.min(1.4, Math.max(0.65, availableHeight / rawViewport.height));
+          const scaleByWidth = availableWidth / rawViewport.width;
+          const scaleByHeight = availableHeight / rawViewport.height;
+          const fitScale = Math.min(1.4, Math.max(0.35, Math.min(scaleByWidth, scaleByHeight)));
           setScale(Number(fitScale.toFixed(2)));
         }
       } catch (e) {
         console.debug('Failed to auto-fit PDF scale:', e);
       }
     },
-    []
+    [settings.zenMode]
   );
 
   // Load PDF Document
@@ -128,20 +136,22 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
         setTotalPages(doc.numPages);
         setStoreTotalPages(doc.numPages);
 
-        // Adjust scale
+        // Adjust scale proportionally to fit screen width & height
         try {
           const firstPage = await doc.getPage(1);
           const rawViewport = firstPage.getViewport({ scale: 1.0 });
-          const availableHeight = Math.max(450, window.innerHeight - 150);
-          const availableWidth = Math.max(600, window.innerWidth - 120);
+          const availableHeight = Math.max(320, window.innerHeight - 150);
+          const availableWidth = Math.max(280, window.innerWidth - (window.innerWidth < 640 ? 28 : 136));
 
           if (settings.twoPageSpread) {
             const scaleByWidth = availableWidth / 2 / rawViewport.width;
             const scaleByHeight = availableHeight / rawViewport.height;
-            const fitScale = Math.min(1.15, Math.max(0.42, Math.min(scaleByWidth, scaleByHeight)));
+            const fitScale = Math.min(1.15, Math.max(0.35, Math.min(scaleByWidth, scaleByHeight)));
             setScale(Number(fitScale.toFixed(2)));
           } else {
-            const fitScale = Math.min(1.4, Math.max(0.65, availableHeight / rawViewport.height));
+            const scaleByWidth = availableWidth / rawViewport.width;
+            const scaleByHeight = availableHeight / rawViewport.height;
+            const fitScale = Math.min(1.4, Math.max(0.35, Math.min(scaleByWidth, scaleByHeight)));
             setScale(Number(fitScale.toFixed(2)));
           }
         } catch (e) {
@@ -369,16 +379,53 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
     ? rightPage ? rightPage >= totalPages : leftPage >= totalPages
     : currentPage >= totalPages;
 
-  // Mobile Touch Swipe & Smart Tap Zone handlers
+  // Mobile Touch Pinch-to-Zoom, Swipe & Smart Tap Zone handlers
+  const getTouchDist = (t1: React.Touch, t2: React.Touch) => {
+    const dx = t1.clientX - t2.clientX;
+    const dy = t1.clientY - t2.clientY;
+    return Math.hypot(dx, dy);
+  };
+
   const handleTouchStart = (e: React.TouchEvent) => {
-    if (e.touches.length !== 1) return;
-    touchStartRef.current = {
-      x: e.touches[0].clientX,
-      y: e.touches[0].clientY,
-    };
+    if (e.touches.length === 2) {
+      touchStartRef.current = null;
+      pinchRef.current = {
+        startDist: getTouchDist(e.touches[0], e.touches[1]),
+        startScale: scale,
+        active: true,
+      };
+      return;
+    }
+
+    if (e.touches.length === 1 && !pinchRef.current.active) {
+      touchStartRef.current = {
+        x: e.touches[0].clientX,
+        y: e.touches[0].clientY,
+      };
+    }
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (e.touches.length === 2 && pinchRef.current.active && pinchRef.current.startDist > 0) {
+      const dist = getTouchDist(e.touches[0], e.touches[1]);
+      const rawRatio = dist / pinchRef.current.startDist;
+      const nextScale = pinchRef.current.startScale * rawRatio;
+      const clampedScale = Math.min(3.0, Math.max(0.35, nextScale));
+      setPinchRatio(clampedScale / pinchRef.current.startScale);
+    }
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
+    if (pinchRef.current.active) {
+      if (e.touches.length < 2) {
+        const committed = Math.min(3.0, Math.max(0.35, Number((pinchRef.current.startScale * pinchRatio).toFixed(2))));
+        pinchRef.current.active = false;
+        setPinchRatio(1.0);
+        setScale(committed);
+      }
+      return;
+    }
+
     if (!touchStartRef.current || e.changedTouches.length !== 1) return;
     const dx = e.changedTouches[0].clientX - touchStartRef.current.x;
     const dy = e.changedTouches[0].clientY - touchStartRef.current.y;
@@ -406,8 +453,9 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
     <div
       ref={containerRef}
       onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      className="w-full h-full flex flex-col items-center justify-center relative select-none overflow-hidden touch-pan-y"
+      className="w-full h-full flex flex-col items-center justify-center relative select-none overflow-hidden"
     >
       {/* Dark Mode Ambient Spotlight */}
       {settings.theme === 'dark' && settings.pdfDarkModeStyle === 'ambient' && (
@@ -449,12 +497,20 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
         </div>
       )}
 
-      {/* Main Reading Stage */}
+      {/* Main Reading Stage — scrollable when zoomed in, centered when fit */}
       <div
-        className={`relative flex items-center justify-center max-w-full max-h-full ${
+        className={`relative w-full h-full overflow-auto flex p-2 sm:p-4 ${
           isLoading ? 'opacity-0' : 'opacity-100 transition-opacity duration-200'
         }`}
       >
+        <div
+          className="relative m-auto flex items-center justify-center"
+          style={{
+            transform: pinchRatio !== 1 ? `scale(${pinchRatio})` : undefined,
+            transformOrigin: 'center center',
+            willChange: pinchRatio !== 1 ? 'transform' : undefined,
+          }}
+        >
         {/* Previous Page Button - Rapid Clicking Enabled */}
         <button
           onClick={handlePrevPage}
@@ -512,9 +568,7 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
               {/* Canvas */}
               <canvas
                 ref={leftCanvasRef}
-                className={`block max-w-[calc(100vw-24px)] sm:max-w-full w-auto h-auto cursor-pointer ${
-                  settings.zenMode ? 'max-h-[calc(100dvh-28px)]' : 'max-h-[calc(100dvh-148px)]'
-                }`}
+                className="block cursor-pointer"
                 onClick={handleSingleCanvasTap}
               />
             </div>
@@ -550,7 +604,7 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
 
               <canvas
                 ref={leftCanvasRef}
-                className="block max-w-full max-h-[calc(100vh-140px)] w-auto h-auto cursor-pointer"
+                className="block cursor-pointer"
                 onClick={handlePrevPage}
               />
 
@@ -582,7 +636,7 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
                 <>
                   <canvas
                     ref={rightCanvasRef}
-                    className="block max-w-full max-h-[calc(100vh-140px)] w-auto h-auto cursor-pointer"
+                    className="block cursor-pointer"
                     onClick={handleNextPage}
                   />
                   {/* Subtle page number stamp at bottom of right page */}
@@ -631,6 +685,7 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
         >
           <ChevronRight className="w-5 h-5" />
         </button>
+        </div>
       </div>
 
       {/* Floating Bottom Control Capsule - Hides smoothly in Zen Mode */}
@@ -742,7 +797,7 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
         )}
 
         <button
-          onClick={() => setScale((s) => Math.max(0.4, Number((s - 0.1).toFixed(2))))}
+          onClick={() => setScale((s) => Math.max(0.35, Number((s - 0.15).toFixed(2))))}
           className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
           title="Perkecil"
         >
@@ -758,7 +813,7 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
         </button>
 
         <button
-          onClick={() => setScale((s) => Math.min(2.2, Number((s + 0.1).toFixed(2))))}
+          onClick={() => setScale((s) => Math.min(3.0, Number((s + 0.15).toFixed(2))))}
           className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
           title="Perbesar"
         >
