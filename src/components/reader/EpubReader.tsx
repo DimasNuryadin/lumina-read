@@ -305,19 +305,36 @@ export default function EpubReader({ book, onTocLoaded, onLocationChange }: Epub
         </button>
       </div>
 
-      {/* Bottom Progress Indicator - Hides in Zen Mode */}
+      {/* Bottom Progress Indicator + Mobile Nav - Hides in Zen Mode */}
       <div
-        className={`fixed bottom-4 z-20 flex items-center gap-2.5 px-4 py-2 rounded-2xl border text-xs font-bold shadow-md transition-all duration-300 ${
+        className={`fixed bottom-4 z-20 flex items-center gap-3 px-3.5 py-1.5 rounded-2xl border text-xs font-bold shadow-md backdrop-blur-md transition-all duration-300 ${
           isControlsVisible ? 'translate-y-0 opacity-100' : 'translate-y-16 opacity-0 pointer-events-none'
         }`}
         style={{
           backgroundColor: 'var(--bg-surface-elevated)',
           borderColor: 'var(--border-color)',
           color: 'var(--text-primary)',
+          bottom: 'max(1rem, env(safe-area-inset-bottom))',
         }}
       >
-        <span style={{ color: 'var(--text-muted)' }}>Progres:</span>
-        <span style={{ color: 'var(--accent)' }}>{currentProgress}%</span>
+        <button
+          onClick={handlePrev}
+          aria-label="Halaman Sebelumnya"
+          className="md:hidden p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 active:scale-90"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+        <div className="flex items-center gap-1.5 px-1">
+          <span style={{ color: 'var(--text-muted)' }}>Progres:</span>
+          <span className="font-mono tabular-nums" style={{ color: 'var(--accent)' }}>{currentProgress}%</span>
+        </div>
+        <button
+          onClick={handleNext}
+          aria-label="Halaman Selanjutnya"
+          className="md:hidden p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 active:scale-90"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
       </div>
     </div>
   );

@@ -2,7 +2,9 @@
 
 import React, { useEffect, useState, useCallback } from 'react';
 import type { Book } from '@/types/book';
-import { getAllBooks } from '@/lib/db';
+import { getAllBooks, saveBook } from '@/lib/db';
+import { parseBookFile } from '@/lib/parsers/bookParser';
+import { goeyToast } from 'goey-toast';
 import Bookshelf from '@/components/library/Bookshelf';
 import ReaderScreen from '@/components/reader/ReaderScreen';
 
@@ -27,12 +29,50 @@ export default function Home() {
     refreshBooks();
   }, [refreshBooks]);
 
+  // PWA File Handling API: Open PDF/EPUB directly from device file manager
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('launchQueue' in window)) return;
+
+    const launchQueue = (window as unknown as {
+      launchQueue: {
+        setConsumer: (cb: (launchParams: { files?: Array<{ getFile: () => Promise<File> }> }) => void) => void;
+      };
+    }).launchQueue;
+
+    launchQueue.setConsumer(async (launchParams) => {
+      if (!launchParams.files || launchParams.files.length === 0) return;
+      try {
+        const fileHandle = launchParams.files[0];
+        const file = await fileHandle.getFile();
+        const ext = file.name.split('.').pop()?.toLowerCase();
+        if (ext !== 'pdf' && ext !== 'epub') {
+          goeyToast.error('Format Tidak Didukung', {
+            description: 'Hanya file PDF dan EPUB yang dapat dibuka.',
+          });
+          return;
+        }
+        const parsedBook = await parseBookFile(file);
+        await saveBook(parsedBook);
+        await refreshBooks();
+        setActiveBook(parsedBook);
+        goeyToast.success('Buku Dibuka dari Penyimpanan', {
+          description: `"${parsedBook.title}" berhasil dimuat.`,
+        });
+      } catch (err) {
+        console.error('Failed to open file via launchQueue:', err);
+        goeyToast.error('Gagal Membuka File', {
+          description: 'Terjadi kesalahan saat membaca file dari perangkat.',
+        });
+      }
+    });
+  }, [refreshBooks]);
+
   if (isLoading) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-zinc-50 dark:bg-zinc-950 text-zinc-800 dark:text-zinc-200">
-        <div className="w-10 h-10 border-4 border-amber-500 border-t-transparent rounded-full animate-spin" />
-        <p className="text-xs font-semibold tracking-wider uppercase opacity-60">
-          Memuat LuminaRead Library...
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[#0C0C0E] text-zinc-200">
+        <div className="w-8 h-8 border-2 border-amber-500 border-t-transparent rounded-full animate-spin" />
+        <p className="text-[11px] font-mono tracking-widest uppercase text-zinc-400">
+          Memuat LuminaRead...
         </p>
       </div>
     );

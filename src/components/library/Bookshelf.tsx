@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import type { Book } from '@/types/book';
 import BookCard from './BookCard';
 import DropzoneUploader from './DropzoneUploader';
 import { createDemoBook } from '@/lib/demo/sampleBook';
+import { parseBookFile } from '@/lib/parsers/bookParser';
 import { saveBook, deleteBook, updateBookProgress } from '@/lib/db';
 import { useReaderStore } from '@/lib/store/useReaderStore';
 import { goeyToast } from 'goey-toast';
@@ -12,14 +13,15 @@ import {
   BookOpen,
   Search,
   Sparkles,
-  Layers,
-  CheckCircle2,
-  Clock,
   Sun,
   Moon,
   Coffee,
   Library,
   SlidersHorizontal,
+  Plus,
+  Download,
+  WifiOff,
+  ArrowRight,
 } from 'lucide-react';
 
 interface BookshelfProps {
@@ -28,17 +30,108 @@ interface BookshelfProps {
   onRefreshBooks: () => void;
 }
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
 export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: BookshelfProps) {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedFilter, setSelectedFilter] = useState<'all' | 'pdf' | 'epub' | 'reading' | 'completed'>('all');
   const [sortBy, setSortBy] = useState<'lastRead' | 'title' | 'progress'>('lastRead');
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isOffline, setIsOffline] = useState<boolean>(false);
+  const [isStandalone, setIsStandalone] = useState<boolean>(false);
 
+  const quickFileInputRef = useRef<HTMLInputElement>(null);
   const { settings, setTheme } = useReaderStore();
+
+  // Track online/offline & PWA installability
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    setIsOffline(!navigator.onLine);
+    setIsStandalone(
+      window.matchMedia('(display-mode: standalone)').matches ||
+        Boolean((navigator as unknown as { standalone?: boolean }).standalone)
+    );
+
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    const handleBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+    };
+  }, []);
+
+  const handleInstallPwa = async () => {
+    if (installPrompt) {
+      await installPrompt.prompt();
+      const choice = await installPrompt.userChoice;
+      if (choice.outcome === 'accepted') {
+        setInstallPrompt(null);
+        goeyToast.success('LuminaRead Terpasang!', {
+          description: 'Sekarang dapat dibuka langsung dari layar utama & bekerja offline.',
+        });
+      }
+      return;
+    }
+
+    // Fallback guide for iOS Safari or browsers without beforeinstallprompt
+    goeyToast.info('Pasang Aplikasi (PWA)', {
+      description: 'Di iOS Safari: ketuk ikon Bagikan lalu pilih "Tambah ke Layar Utama". Di Android/Chrome: buka menu browser lalu pilih "Instal Aplikasi".',
+    });
+  };
+
+  const handleQuickAddFile = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const file = files[0];
+    const ext = file.name.split('.').pop()?.toLowerCase();
+    if (ext !== 'pdf' && ext !== 'epub') {
+      goeyToast.error('Format Tidak Didukung', {
+        description: 'Pilih file PDF atau EPUB dari perangkat Anda.',
+      });
+      return;
+    }
+    try {
+      const parsed = await parseBookFile(file);
+      await saveBook(parsed);
+      onRefreshBooks();
+      onOpenBook(parsed);
+      goeyToast.success('Buku Ditambahkan', {
+        description: `"${parsed.title}" siap dibaca.`,
+      });
+    } catch (err) {
+      console.error(err);
+      goeyToast.error('Gagal Membuka File', {
+        description: 'Pastikan file PDF/EPUB tidak rusak atau terenkripsi.',
+      });
+    } finally {
+      if (quickFileInputRef.current) quickFileInputRef.current.value = '';
+    }
+  };
 
   // Statistics
   const totalBooks = books.length;
   const readingBooks = books.filter((b) => b.readingProgress > 0 && b.readingProgress < 100).length;
   const completedBooks = books.filter((b) => b.readingProgress >= 100).length;
+
+  // Most recent in-progress book for Continue Reading Spotlight
+  const latestReadingBook = useMemo(() => {
+    const inProgress = books
+      .filter((b) => b.readingProgress > 0 && b.readingProgress < 100)
+      .sort((a, b) => b.lastReadAt - a.lastReadAt);
+    return inProgress[0] || null;
+  }, [books]);
 
   // Filtered and Sorted Books
   const filteredBooks = useMemo(() => {
@@ -68,18 +161,16 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
       });
   }, [books, searchQuery, selectedFilter, sortBy]);
 
-  // Load Demo Book
   const handleLoadDemo = async () => {
     const demo = createDemoBook();
     await saveBook(demo);
     onRefreshBooks();
-    goeyToast.success('Buku demo berhasil ditambahkan!', {
-      description: 'Panduan Membaca LuminaRead telah ada di rak buku Anda.',
+    goeyToast.success('Buku Demo Ditambahkan', {
+      description: 'Panduan Membaca LuminaRead siap dibuka.',
       showProgress: true,
     });
   };
 
-  // Delete Book handler with Goey Toast action confirmation
   const handleDeleteBook = (id: string, title: string) => {
     goeyToast.warning(`Hapus "${title}" dari rak?`, {
       description: 'File buku dan posisi bacaan akan dihapus dari penyimpanan lokal.',
@@ -95,12 +186,11 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
     });
   };
 
-  // Reset Progress handler with Goey Toast feedback
   const handleResetProgress = async (id: string, title: string) => {
     await updateBookProgress(id, 0, 1);
     onRefreshBooks();
-    goeyToast.info(`Progres dibatalkan`, {
-      description: `Buku "${title}" direset kembali ke halaman pertama.`,
+    goeyToast.info('Progres Direset', {
+      description: `"${title}" kembali ke halaman pertama.`,
       showProgress: true,
     });
   };
@@ -108,67 +198,104 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
   return (
     <div
       data-theme={settings.theme}
-      className="min-h-screen transition-colors duration-200"
+      className="min-h-screen pb-24 sm:pb-12 transition-colors duration-200"
       style={{
         backgroundColor: 'var(--bg-page)',
         color: 'var(--text-primary)',
       }}
     >
-      {/* Editorial Navigation Header */}
+      <input
+        ref={quickFileInputRef}
+        type="file"
+        accept=".pdf,.epub,application/pdf,application/epub+zip,application/x-epub+zip"
+        className="hidden"
+        onChange={(e) => handleQuickAddFile(e.target.files)}
+      />
+
+      {/* Crisp Editorial Header */}
       <header
         className="sticky top-0 z-30 backdrop-blur-md border-b transition-colors"
         style={{
-          backgroundColor: 'var(--bg-surface)',
+          backgroundColor: 'color-mix(in srgb, var(--bg-surface) 85%, transparent)',
           borderColor: 'var(--border-subtle)',
         }}
       >
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          {/* Logo & Catalog Title */}
-          <div className="flex items-center gap-3">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-3">
+          {/* Brand & Compact Collection Status */}
+          <div className="flex items-center gap-2.5 min-w-0">
             <div
-              className="w-9 h-9 rounded-xl flex items-center justify-center shadow-xs"
+              className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 shadow-xs"
               style={{
                 backgroundColor: 'var(--accent)',
                 color: '#ffffff',
               }}
             >
-              <Library className="w-5 h-5" />
+              <Library className="w-4 h-4" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="font-editorial text-xl font-bold tracking-tight">LuminaRead</span>
-                <span
-                  className="hidden sm:inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider"
-                  style={{
-                    backgroundColor: 'var(--bg-subtle)',
-                    color: 'var(--text-secondary)',
-                    border: '1px solid var(--border-color)',
-                  }}
-                >
-                  Offline Library
+                <span className="font-editorial text-lg sm:text-xl font-bold tracking-tight truncate">
+                  LuminaRead
                 </span>
+                {isOffline && (
+                  <span
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold"
+                    style={{
+                      backgroundColor: 'var(--accent-bg)',
+                      color: 'var(--accent-text)',
+                    }}
+                  >
+                    <WifiOff className="w-3 h-3" />
+                    Offline
+                  </span>
+                )}
               </div>
             </div>
           </div>
 
-          {/* Quick Theme Switcher & Demo Action */}
-          <div className="flex items-center gap-2.5">
+          {/* Right Actions */}
+          <div className="flex items-center gap-2">
+            {!isStandalone && (
+              <button
+                onClick={handleInstallPwa}
+                title="Pasang sebagai Aplikasi Offline (PWA)"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all active:scale-95"
+                style={{
+                  backgroundColor: 'var(--bg-subtle)',
+                  borderColor: 'var(--border-color)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <Download className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+                <span className="hidden md:inline">Install App</span>
+              </button>
+            )}
+
             <button
               onClick={() => handleLoadDemo()}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold shadow-xs transition-all active:scale-95"
+              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all active:scale-95"
               style={{
-                backgroundColor: 'var(--accent-bg)',
-                color: 'var(--accent-text)',
-                border: '1px solid var(--border-color)',
+                backgroundColor: 'var(--bg-subtle)',
+                borderColor: 'var(--border-color)',
+                color: 'var(--text-secondary)',
               }}
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Buku Demo</span>
+              <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+              <span>Demo</span>
+            </button>
+
+            <button
+              onClick={() => quickFileInputRef.current?.click()}
+              className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white shadow-xs transition-all active:scale-95"
+              style={{ backgroundColor: 'var(--accent)' }}
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Tambah Buku</span>
             </button>
 
             {/* Segmented Theme Switcher */}
             <div
-              className="flex items-center p-1 rounded-xl border"
+              className="flex items-center p-0.5 rounded-lg border"
               style={{
                 backgroundColor: 'var(--bg-subtle)',
                 borderColor: 'var(--border-color)',
@@ -176,120 +303,147 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
             >
               <button
                 onClick={() => setTheme('light')}
-                title="Pristine Light"
-                className={`p-1.5 rounded-lg transition-all ${
-                  settings.theme === 'light' ? 'bg-white shadow-xs text-amber-600' : 'opacity-60 hover:opacity-100'
+                title="Light"
+                aria-label="Tema Terang"
+                className={`p-1.5 rounded-md transition-all ${
+                  settings.theme === 'light' ? 'bg-white shadow-xs text-amber-700' : 'opacity-55 hover:opacity-100'
                 }`}
               >
-                <Sun className="w-4 h-4" />
+                <Sun className="w-3.5 h-3.5" />
               </button>
               <button
                 onClick={() => setTheme('sepia')}
-                title="Warm Parchment (Sepia)"
-                className={`p-1.5 rounded-lg transition-all ${
-                  settings.theme === 'sepia' ? 'bg-[#EFE6D0] shadow-xs text-amber-900 font-bold' : 'opacity-60 hover:opacity-100'
+                title="Sepia"
+                aria-label="Tema Sepia"
+                className={`p-1.5 rounded-md transition-all ${
+                  settings.theme === 'sepia' ? 'bg-[#EFE6D0] shadow-xs text-amber-900' : 'opacity-55 hover:opacity-100'
                 }`}
               >
-                <Coffee className="w-4 h-4" />
+                <Coffee className="w-3.5 h-3.5" />
               </button>
               <button
                 onClick={() => setTheme('dark')}
                 title="Midnight Dark"
-                className={`p-1.5 rounded-lg transition-all ${
-                  settings.theme === 'dark' ? 'bg-stone-800 shadow-xs text-amber-400' : 'opacity-60 hover:opacity-100'
+                aria-label="Tema Gelap"
+                className={`p-1.5 rounded-md transition-all ${
+                  settings.theme === 'dark' ? 'bg-zinc-800 shadow-xs text-amber-400' : 'opacity-55 hover:opacity-100'
                 }`}
               >
-                <Moon className="w-4 h-4" />
+                <Moon className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
         </div>
       </header>
 
-      {/* Main Content Area */}
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-8">
-        {/* Curated Stats Bar */}
-        <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div
-            className="p-5 rounded-2xl border shadow-xs flex items-center gap-4 transition-all"
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--border-color)',
-            }}
-          >
+      {/* Main Content */}
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-6">
+        {/* Top Library Summary & Continue Reading Spotlight */}
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h1 className="font-editorial text-2xl sm:text-3xl font-bold tracking-tight">
+                Perpustakaan Pribadi
+              </h1>
+              <p className="text-xs sm:text-sm mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                Tersimpan aman secara offline di memori perangkat Anda.
+              </p>
+            </div>
+
+            {/* Compact Monospace Stats Strip */}
             <div
-              className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0"
+              className="flex items-center gap-3 px-3 py-1.5 rounded-lg border text-[11px] font-mono tabular-nums"
               style={{
-                backgroundColor: 'var(--bg-subtle)',
-                color: 'var(--accent)',
+                backgroundColor: 'var(--bg-surface)',
+                borderColor: 'var(--border-color)',
+                color: 'var(--text-secondary)',
               }}
             >
-              <Layers className="w-6 h-6" />
-            </div>
-            <div>
-              <p className="text-xs uppercase font-bold tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                Total Koleksi
-              </p>
-              <p className="text-2xl font-editorial font-bold mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                {totalBooks} <span className="text-sm font-sans font-normal opacity-70">Buku</span>
-              </p>
+              <span>
+                <strong style={{ color: 'var(--text-primary)' }}>{totalBooks}</strong> Koleksi
+              </span>
+              <span style={{ color: 'var(--border-color)' }}>|</span>
+              <span>
+                <strong style={{ color: 'var(--accent)' }}>{readingBooks}</strong> Dibaca
+              </span>
+              <span style={{ color: 'var(--border-color)' }}>|</span>
+              <span>
+                <strong className="text-emerald-600 dark:text-emerald-400">{completedBooks}</strong> Tamat
+              </span>
             </div>
           </div>
 
-          <div
-            className="p-5 rounded-2xl border shadow-xs flex items-center gap-4 transition-all"
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--border-color)',
-            }}
-          >
+          {/* Continue Reading Spotlight (only when a book is currently in progress) */}
+          {latestReadingBook && (
             <div
-              className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 text-blue-600 dark:text-blue-400"
+              onClick={() => onOpenBook(latestReadingBook)}
+              className="group cursor-pointer rounded-xl border p-3.5 sm:p-4 flex items-center justify-between gap-4 transition-all hover:shadow-sm active:scale-[0.995]"
               style={{
-                backgroundColor: 'var(--bg-subtle)',
+                backgroundColor: 'var(--bg-surface)',
+                borderColor: 'var(--border-color)',
               }}
             >
-              <Clock className="w-6 h-6" />
-            </div>
-            <div>
-              <p className="text-xs uppercase font-bold tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                Sedang Dibaca
-              </p>
-              <p className="text-2xl font-editorial font-bold mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                {readingBooks} <span className="text-sm font-sans font-normal opacity-70">Buku</span>
-              </p>
-            </div>
-          </div>
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-11 h-16 rounded-md overflow-hidden shrink-0 border border-black/10 dark:border-white/10 shadow-xs bg-zinc-900">
+                  {latestReadingBook.coverUrl ? (
+                    <img
+                      src={latestReadingBook.coverUrl}
+                      alt={latestReadingBook.title}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-[9px] font-mono text-amber-400 uppercase">
+                      {latestReadingBook.format}
+                    </div>
+                  )}
+                </div>
 
-          <div
-            className="p-5 rounded-2xl border shadow-xs flex items-center gap-4 transition-all"
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--border-color)',
-            }}
-          >
-            <div
-              className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 text-emerald-700 dark:text-emerald-400"
-              style={{
-                backgroundColor: 'var(--bg-subtle)',
-              }}
-            >
-              <CheckCircle2 className="w-6 h-6" />
-            </div>
-            <div>
-              <p className="text-xs uppercase font-bold tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                Tamat Dibaca
-              </p>
-              <p className="text-2xl font-editorial font-bold mt-0.5" style={{ color: 'var(--text-primary)' }}>
-                {completedBooks} <span className="text-sm font-sans font-normal opacity-70">Buku</span>
-              </p>
-            </div>
-          </div>
-        </section>
+                <div className="min-w-0">
+                  <span
+                    className="text-[10px] font-mono uppercase tracking-wider font-semibold"
+                    style={{ color: 'var(--accent)' }}
+                  >
+                    Lanjutkan Membaca
+                  </span>
+                  <h2 className="text-sm sm:text-base font-semibold truncate tracking-tight">
+                    {latestReadingBook.title}
+                  </h2>
+                  <div className="flex items-center gap-2.5 mt-1.5">
+                    <div
+                      className="w-28 sm:w-40 h-1.5 rounded-full overflow-hidden"
+                      style={{ backgroundColor: 'var(--bg-subtle)' }}
+                    >
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{
+                          width: `${Math.min(100, Math.round(latestReadingBook.readingProgress))}%`,
+                          backgroundColor: 'var(--accent)',
+                        }}
+                      />
+                    </div>
+                    <span
+                      className="text-[11px] font-mono tabular-nums font-semibold"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      {Math.round(latestReadingBook.readingProgress)}%
+                    </span>
+                  </div>
+                </div>
+              </div>
 
-        {/* Uploader Section */}
-        <section>
+              <span
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white shrink-0 transition-transform group-hover:translate-x-0.5"
+                style={{ backgroundColor: 'var(--accent)' }}
+              >
+                <span className="hidden sm:inline">Buka</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </span>
+            </div>
+          )}
+
+          {/* Compact Uploader */}
           <DropzoneUploader
+            compact={books.length > 0}
             onBookAdded={(newBook) => {
               onRefreshBooks();
               onOpenBook(newBook);
@@ -299,21 +453,21 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
 
         {/* Filter & Search Bar */}
         <section
-          className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 pt-6 border-t"
+          className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 pt-4 border-t"
           style={{ borderColor: 'var(--border-subtle)' }}
         >
           {/* Search Box */}
           <div className="relative flex-1 max-w-md">
             <Search
-              className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2"
+              className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2"
               style={{ color: 'var(--text-muted)' }}
             />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari judul buku atau nama penulis..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl border text-sm font-medium focus:outline-none transition-all"
+              placeholder="Cari judul atau penulis..."
+              className="w-full pl-9 pr-3 py-2 rounded-lg border text-xs sm:text-sm font-medium focus:outline-none transition-all"
               style={{
                 backgroundColor: 'var(--bg-surface)',
                 borderColor: 'var(--border-color)',
@@ -322,57 +476,58 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
             />
           </div>
 
-          {/* Filter Pills */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {[
-              { id: 'all', label: 'Semua' },
-              { id: 'reading', label: 'Sedang Dibaca' },
-              { id: 'completed', label: 'Selesai' },
-              { id: 'pdf', label: 'PDF' },
-              { id: 'epub', label: 'EPUB' },
-            ].map((f) => (
-              <button
-                key={f.id}
-                onClick={() => setSelectedFilter(f.id as any)}
-                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all"
+          {/* Filter Pills + Sort */}
+          <div className="flex flex-wrap items-center justify-between md:justify-end gap-2">
+            <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+              {[
+                { id: 'all', label: 'Semua' },
+                { id: 'reading', label: 'Dibaca' },
+                { id: 'completed', label: 'Tamat' },
+                { id: 'pdf', label: 'PDF' },
+                { id: 'epub', label: 'EPUB' },
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  onClick={() => setSelectedFilter(f.id as 'all' | 'pdf' | 'epub' | 'reading' | 'completed')}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all active:scale-95 shrink-0"
+                  style={{
+                    backgroundColor:
+                      selectedFilter === f.id ? 'var(--accent)' : 'var(--bg-subtle)',
+                    color: selectedFilter === f.id ? '#ffffff' : 'var(--text-secondary)',
+                    border: '1px solid',
+                    borderColor:
+                      selectedFilter === f.id ? 'var(--accent)' : 'var(--border-color)',
+                  }}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--text-muted)' }} />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as 'lastRead' | 'title' | 'progress')}
+                className="border rounded-lg px-2.5 py-1.5 text-xs font-semibold focus:outline-none cursor-pointer"
                 style={{
-                  backgroundColor:
-                    selectedFilter === f.id ? 'var(--accent)' : 'var(--bg-subtle)',
-                  color: selectedFilter === f.id ? '#ffffff' : 'var(--text-secondary)',
-                  border: '1px solid',
-                  borderColor:
-                    selectedFilter === f.id ? 'var(--accent)' : 'var(--border-color)',
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-color)',
+                  color: 'var(--text-primary)',
                 }}
               >
-                {f.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Sort Selector */}
-          <div className="flex items-center gap-2">
-            <SlidersHorizontal className="w-4 h-4 shrink-0" style={{ color: 'var(--text-muted)' }} />
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as any)}
-              className="border rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none cursor-pointer"
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                borderColor: 'var(--border-color)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              <option value="lastRead">Terakhir Dibaca</option>
-              <option value="title">Judul (A-Z)</option>
-              <option value="progress">Progres Terbanyak</option>
-            </select>
+                <option value="lastRead">Terakhir Dibaca</option>
+                <option value="title">Judul (A-Z)</option>
+                <option value="progress">Progres</option>
+              </select>
+            </div>
           </div>
         </section>
 
         {/* Bookshelf Grid */}
         <section>
           {filteredBooks.length > 0 ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-6 sm:gap-8 justify-items-center">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5 sm:gap-7 justify-items-center">
               {filteredBooks.map((book) => (
                 <BookCard
                   key={book.id}
@@ -385,41 +540,71 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
             </div>
           ) : (
             <div
-              className="py-24 rounded-3xl border flex flex-col items-center justify-center text-center gap-3"
+              className="py-16 px-4 rounded-2xl border flex flex-col items-center justify-center text-center gap-3"
               style={{
                 backgroundColor: 'var(--bg-surface)',
                 borderColor: 'var(--border-subtle)',
               }}
             >
               <div
-                className="w-16 h-16 rounded-2xl flex items-center justify-center shadow-xs"
+                className="w-12 h-12 rounded-xl flex items-center justify-center"
                 style={{
                   backgroundColor: 'var(--bg-subtle)',
                   color: 'var(--accent)',
                 }}
               >
-                <BookOpen className="w-8 h-8" />
+                <BookOpen className="w-6 h-6" />
               </div>
-              <h3 className="font-editorial text-lg font-bold" style={{ color: 'var(--text-primary)' }}>
-                Belum Ada Buku di Rak Ini
+              <h3 className="font-editorial text-lg font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>
+                {books.length === 0 ? 'Rak Buku Masih Kosong' : 'Tidak Ada Buku yang Cocok'}
               </h3>
-              <p className="text-xs max-w-sm font-medium" style={{ color: 'var(--text-muted)' }}>
-                Unggah file PDF atau EPUB Anda di atas, atau coba buku panduan demo untuk menikmati pengalaman membaca 3D.
+              <p className="text-xs max-w-sm" style={{ color: 'var(--text-muted)' }}>
+                {books.length === 0
+                  ? 'Pilih file PDF atau EPUB dari penyimpanan perangkat Anda, atau muat buku panduan demo untuk langsung mencoba.'
+                  : 'Coba ubah kata kunci pencarian atau filter kategori di atas.'}
               </p>
-              <button
-                onClick={() => handleLoadDemo()}
-                className="mt-3 flex items-center gap-2 px-5 py-2.5 rounded-xl text-white text-xs font-bold shadow-md transition-all active:scale-95"
-                style={{
-                  backgroundColor: 'var(--accent)',
-                }}
-              >
-                <Sparkles className="w-4 h-4" />
-                Coba Buku Demo Sekarang
-              </button>
+              {books.length === 0 && (
+                <div className="flex flex-wrap items-center justify-center gap-2 mt-2">
+                  <button
+                    onClick={() => quickFileInputRef.current?.click()}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs font-semibold shadow-sm transition-all active:scale-95"
+                    style={{ backgroundColor: 'var(--accent)' }}
+                  >
+                    <Plus className="w-4 h-4" />
+                    Pilih File dari Perangkat
+                  </button>
+                  <button
+                    onClick={() => handleLoadDemo()}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-lg border text-xs font-semibold transition-all active:scale-95"
+                    style={{
+                      backgroundColor: 'var(--bg-subtle)',
+                      borderColor: 'var(--border-color)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+                    Muat Buku Demo
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </section>
       </main>
+
+      {/* Mobile Floating Action Button for instant local storage file picking */}
+      <button
+        onClick={() => quickFileInputRef.current?.click()}
+        aria-label="Tambah Buku dari Penyimpanan Lokal"
+        className="sm:hidden fixed right-4 bottom-5 z-40 flex items-center gap-2 px-4 py-3 rounded-full text-white text-xs font-bold shadow-xl transition-transform active:scale-95"
+        style={{
+          backgroundColor: 'var(--accent)',
+          bottom: 'max(1.25rem, env(safe-area-inset-bottom))',
+        }}
+      >
+        <Plus className="w-4 h-4" />
+        <span>Buka File</span>
+      </button>
     </div>
   );
 }

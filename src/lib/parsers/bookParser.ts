@@ -89,7 +89,7 @@ export async function parsePdfFile(file: File): Promise<Omit<Book, 'id' | 'creat
   const arrayBuffer = await file.arrayBuffer();
   const loadingTask = pdfjs.getDocument({
     data: new Uint8Array(arrayBuffer),
-    cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/cmaps/',
+    cMapUrl: '/cmaps/',
     cMapPacked: true,
   });
 

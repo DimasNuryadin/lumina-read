@@ -55,12 +55,15 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
   const {
     settings,
     isControlsVisible,
+    setIsControlsVisible,
     toggleZenMode,
     setPdfDarkModeStyle,
     toggleTwoPageSpread,
     setTotalPages: setStoreTotalPages,
     setCurrentPage: setStoreCurrentPage,
   } = useReaderStore();
+
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   // Two-page pairing logic
   const isTwoPage = settings.twoPageSpread;
@@ -114,7 +117,7 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
 
         const loadingTask = pdfjs.getDocument({
           data: new Uint8Array(arrayBuffer),
-          cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/cmaps/',
+          cMapUrl: '/cmaps/',
           cMapPacked: true,
         });
 
@@ -366,10 +369,45 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
     ? rightPage ? rightPage >= totalPages : leftPage >= totalPages
     : currentPage >= totalPages;
 
+  // Mobile Touch Swipe & Smart Tap Zone handlers
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length !== 1) return;
+    touchStartRef.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY,
+    };
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (!touchStartRef.current || e.changedTouches.length !== 1) return;
+    const dx = e.changedTouches[0].clientX - touchStartRef.current.x;
+    const dy = e.changedTouches[0].clientY - touchStartRef.current.y;
+    touchStartRef.current = null;
+
+    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      if (dx < 0) handleNextPage();
+      else handlePrevPage();
+    }
+  };
+
+  const handleSingleCanvasTap = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const relX = (e.clientX - rect.left) / rect.width;
+    if (relX < 0.25) {
+      handlePrevPage();
+    } else if (relX > 0.75) {
+      handleNextPage();
+    } else {
+      setIsControlsVisible(!isControlsVisible);
+    }
+  };
+
   return (
     <div
       ref={containerRef}
-      className="w-full h-full flex flex-col items-center justify-center relative select-none overflow-hidden"
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+      className="w-full h-full flex flex-col items-center justify-center relative select-none overflow-hidden touch-pan-y"
     >
       {/* Dark Mode Ambient Spotlight */}
       {settings.theme === 'dark' && settings.pdfDarkModeStyle === 'ambient' && (
@@ -475,7 +513,7 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
               <canvas
                 ref={leftCanvasRef}
                 className="block max-w-full max-h-[calc(100vh-140px)] w-auto h-auto cursor-pointer"
-                onClick={handleNextPage}
+                onClick={handleSingleCanvasTap}
               />
             </div>
           </div>
@@ -595,13 +633,14 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
 
       {/* Floating Bottom Control Capsule - Hides smoothly in Zen Mode */}
       <div
-        className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3.5 py-1.5 rounded-2xl border shadow-xl backdrop-blur-md transition-all duration-300 ${
+        className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 rounded-2xl border shadow-xl backdrop-blur-md max-w-[calc(100vw-20px)] overflow-x-auto transition-all duration-300 ${
           isControlsVisible ? 'translate-y-0 opacity-100' : 'translate-y-16 opacity-0 pointer-events-none'
         }`}
         style={{
           backgroundColor: 'var(--bg-surface-elevated)',
           borderColor: 'var(--border-color)',
           color: 'var(--text-primary)',
+          bottom: 'max(1rem, env(safe-area-inset-bottom))',
         }}
       >
         <button

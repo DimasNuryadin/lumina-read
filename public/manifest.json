@@ -1,22 +1,43 @@
 {
-  "name": "LuminaRead — Offline Multi-Format E-Book Reader",
+  "id": "/",
+  "name": "LuminaRead — Offline E-Book Reader",
   "short_name": "LuminaRead",
   "description": "Aplikasi pembaca buku digital offline-first untuk PDF dan EPUB dengan rak buku pribadi dan pengalaman membaca bebas gangguan.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#fafafa",
-  "theme_color": "#d97706",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "background_color": "#0C0C0E",
+  "theme_color": "#C2410C",
   "orientation": "any",
+  "categories": ["books", "education", "productivity"],
   "icons": [
     {
       "src": "/icon-192.png",
       "sizes": "192x192",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
       "src": "/icon-512.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "file_handlers": [
+    {
+      "action": "/",
+      "accept": {
+        "application/pdf": [".pdf"],
+        "application/epub+zip": [".epub"]
+      }
     }
   ]
 }
