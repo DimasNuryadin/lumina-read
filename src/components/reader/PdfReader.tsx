@@ -28,6 +28,8 @@ interface PdfReaderProps {
 
 export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const pendingScrollRatioRef = useRef<{ x: number; y: number } | null>(null);
   const leftCanvasRef = useRef<HTMLCanvasElement>(null);
   const rightCanvasRef = useRef<HTMLCanvasElement>(null);
   const leftRenderTaskRef = useRef<any>(null);
@@ -248,19 +250,54 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
     [scale]
   );
 
-  // Render trigger on page change or spread change
+  // Render trigger on page change, scale change, or spread change
   useEffect(() => {
     if (!isLoading && pdfDocRef.current) {
-      if (isTwoPage) {
-        renderPageToCanvas(leftPage, leftCanvasRef.current, leftRenderTaskRef);
-        if (rightPage) {
-          renderPageToCanvas(rightPage, rightCanvasRef.current, rightRenderTaskRef);
+      const restoreScrollCenter = () => {
+        const ratio = pendingScrollRatioRef.current;
+        const stage = stageRef.current;
+        if (ratio && stage) {
+          requestAnimationFrame(() => {
+            if (stage.scrollWidth > stage.clientWidth) {
+              stage.scrollLeft = Math.max(0, ratio.x * stage.scrollWidth - stage.clientWidth / 2);
+            }
+            if (stage.scrollHeight > stage.clientHeight) {
+              stage.scrollTop = Math.max(0, ratio.y * stage.scrollHeight - stage.clientHeight / 2);
+            }
+            pendingScrollRatioRef.current = null;
+          });
         }
+      };
+
+      if (isTwoPage) {
+        Promise.all([
+          renderPageToCanvas(leftPage, leftCanvasRef.current, leftRenderTaskRef),
+          rightPage
+            ? renderPageToCanvas(rightPage, rightCanvasRef.current, rightRenderTaskRef)
+            : Promise.resolve(),
+        ]).then(restoreScrollCenter);
       } else {
-        renderPageToCanvas(currentPage, leftCanvasRef.current, leftRenderTaskRef);
+        renderPageToCanvas(currentPage, leftCanvasRef.current, leftRenderTaskRef).then(
+          restoreScrollCenter
+        );
       }
     }
   }, [currentPage, leftPage, rightPage, isTwoPage, isLoading, renderPageToCanvas]);
+
+  const applyZoomWithCenter = useCallback((nextScale: number | ((prev: number) => number)) => {
+    const stage = stageRef.current;
+    if (stage) {
+      pendingScrollRatioRef.current = {
+        x: stage.scrollWidth > stage.clientWidth
+          ? (stage.scrollLeft + stage.clientWidth / 2) / stage.scrollWidth
+          : 0.5,
+        y: stage.scrollHeight > stage.clientHeight
+          ? (stage.scrollTop + stage.clientHeight / 2) / stage.scrollHeight
+          : 0.5,
+      };
+    }
+    setScale(nextScale);
+  }, []);
 
   // Store and Progress Syncing
   useEffect(() => {
@@ -421,7 +458,7 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
         const committed = Math.min(3.0, Math.max(0.35, Number((pinchRef.current.startScale * pinchRatio).toFixed(2))));
         pinchRef.current.active = false;
         setPinchRatio(1.0);
-        setScale(committed);
+        applyZoomWithCenter(committed);
       }
       return;
     }
@@ -431,6 +468,11 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
     const dy = e.changedTouches[0].clientY - touchStartRef.current.y;
     touchStartRef.current = null;
 
+    // Do not swipe-flip pages while the user is zoomed in and panning horizontally
+    const stage = stageRef.current;
+    const isHorizontallyZoomed = stage ? stage.scrollWidth > stage.clientWidth + 6 : false;
+    if (isHorizontallyZoomed) return;
+
     if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.2) {
       if (dx < 0) handleNextPage();
       else handlePrevPage();
@@ -438,6 +480,15 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
   };
 
   const handleSingleCanvasTap = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const stage = stageRef.current;
+    const isZoomed = stage
+      ? stage.scrollWidth > stage.clientWidth + 6 || stage.scrollHeight > stage.clientHeight + 6
+      : false;
+    if (isZoomed) {
+      setIsControlsVisible(!isControlsVisible);
+      return;
+    }
+
     const rect = e.currentTarget.getBoundingClientRect();
     const relX = (e.clientX - rect.left) / rect.width;
     if (relX < 0.25) {
@@ -499,7 +550,8 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
 
       {/* Main Reading Stage — scrollable when zoomed in, centered when fit */}
       <div
-        className={`relative w-full h-full overflow-auto flex p-2 sm:p-4 ${
+        ref={stageRef}
+        className={`relative w-full h-full overflow-auto flex p-2 sm:p-4 touch-pan-x touch-pan-y ${
           isLoading ? 'opacity-0' : 'opacity-100 transition-opacity duration-200'
         }`}
       >
@@ -797,7 +849,7 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
         )}
 
         <button
-          onClick={() => setScale((s) => Math.max(0.35, Number((s - 0.15).toFixed(2))))}
+          onClick={() => applyZoomWithCenter((s) => Math.max(0.35, Number((s - 0.15).toFixed(2))))}
           className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
           title="Perkecil"
         >
@@ -813,7 +865,7 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
         </button>
 
         <button
-          onClick={() => setScale((s) => Math.min(3.0, Number((s + 0.15).toFixed(2))))}
+          onClick={() => applyZoomWithCenter((s) => Math.min(3.0, Number((s + 0.15).toFixed(2))))}
           className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
           title="Perbesar"
         >
