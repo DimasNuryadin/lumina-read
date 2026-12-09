@@ -512,7 +512,9 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
               {/* Canvas */}
               <canvas
                 ref={leftCanvasRef}
-                className="block max-w-full max-h-[calc(100vh-140px)] w-auto h-auto cursor-pointer"
+                className={`block max-w-[calc(100vw-24px)] sm:max-w-full w-auto h-auto cursor-pointer ${
+                  settings.zenMode ? 'max-h-[calc(100dvh-28px)]' : 'max-h-[calc(100dvh-148px)]'
+                }`}
                 onClick={handleSingleCanvasTap}
               />
             </div>
@@ -633,20 +635,20 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
 
       {/* Floating Bottom Control Capsule - Hides smoothly in Zen Mode */}
       <div
-        className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 rounded-2xl border shadow-xl backdrop-blur-md max-w-[calc(100vw-20px)] overflow-x-auto transition-all duration-300 ${
+        className={`fixed bottom-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 rounded-2xl border shadow-xl backdrop-blur-md max-w-[calc(100vw-20px)] whitespace-nowrap transition-all duration-300 ${
           isControlsVisible ? 'translate-y-0 opacity-100' : 'translate-y-16 opacity-0 pointer-events-none'
         }`}
         style={{
           backgroundColor: 'var(--bg-surface-elevated)',
           borderColor: 'var(--border-color)',
           color: 'var(--text-primary)',
-          bottom: 'max(1rem, env(safe-area-inset-bottom))',
+          bottom: 'max(0.75rem, env(safe-area-inset-bottom))',
         }}
       >
         <button
           onClick={handlePrevPage}
           disabled={isPrevDisabled}
-          className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-30 active:scale-90"
+          className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-30 active:scale-90 shrink-0"
           title="Halaman Sebelumnya"
         >
           <ChevronLeft className="w-4 h-4" />
@@ -659,7 +661,7 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
             setIsJumpOpen(true);
           }}
           title="Klik untuk Melompat ke Halaman Tertentu"
-          className="text-xs font-bold px-2 py-0.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 min-w-[75px] text-center tracking-tight transition-all"
+          className="text-xs font-mono tabular-nums font-bold px-2 py-0.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 min-w-[54px] sm:min-w-[75px] text-center tracking-tight transition-all shrink-0"
           style={{ color: 'var(--text-primary)' }}
         >
           {isTwoPage && rightPage
@@ -670,13 +672,13 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
         <button
           onClick={handleNextPage}
           disabled={isNextDisabled}
-          className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-30 active:scale-90"
+          className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-30 active:scale-90 shrink-0"
           title="Halaman Selanjutnya"
         >
           <ChevronRight className="w-4 h-4" />
         </button>
 
-        <div className="h-4 w-[1px] mx-0.5" style={{ backgroundColor: 'var(--border-color)' }} />
+        <div className="h-4 w-[1px] mx-0.5 shrink-0" style={{ backgroundColor: 'var(--border-color)' }} />
 
         {/* Two-Page Spread Quick Toggle */}
         <button
@@ -687,10 +689,10 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
               { duration: 2000 }
             );
           }}
-          className={`flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-bold border transition-all ${
+          className={`flex items-center gap-1 p-1.5 sm:px-2 sm:py-1 rounded-xl text-xs font-bold border transition-all shrink-0 ${
             settings.twoPageSpread
               ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'
-              : 'border-transparent hover:bg-black/5 dark:hover:bg-white/10 opacity-70 hover:opacity-100'
+              : 'border-transparent hover:bg-black/5 dark:hover:bg-white/10 opacity-75 hover:opacity-100'
           }`}
           title={
             settings.twoPageSpread
@@ -704,7 +706,7 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
           </span>
         </button>
 
-        <div className="h-4 w-[1px] mx-0.5" style={{ backgroundColor: 'var(--border-color)' }} />
+        <div className="h-4 w-[1px] mx-0.5 shrink-0" style={{ backgroundColor: 'var(--border-color)' }} />
 
         {/* Dark Mode Style Toggle */}
         {settings.theme === 'dark' && (
@@ -715,7 +717,7 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
                   settings.pdfDarkModeStyle === 'ambient' ? 'invert' : 'ambient'
                 )
               }
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold border transition-all"
+              className="flex items-center gap-1.5 p-1.5 sm:px-2.5 sm:py-1 rounded-xl text-xs font-bold border transition-all shrink-0 whitespace-nowrap"
               style={{
                 backgroundColor: 'var(--accent-bg)',
                 borderColor: 'var(--accent)',
@@ -725,23 +727,23 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
             >
               {settings.pdfDarkModeStyle === 'ambient' ? (
                 <>
-                  <Lamp className="w-3.5 h-3.5 text-amber-500" />
-                  <span className="text-[11px]">Lampu Meja</span>
+                  <Lamp className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                  <span className="hidden sm:inline text-[11px]">Lampu Meja</span>
                 </>
               ) : (
                 <>
-                  <Moon className="w-3.5 h-3.5 text-indigo-400" />
-                  <span className="text-[11px]">Invert Halus</span>
+                  <Moon className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                  <span className="hidden sm:inline text-[11px]">Invert Halus</span>
                 </>
               )}
             </button>
-            <div className="h-4 w-[1px] mx-0.5" style={{ backgroundColor: 'var(--border-color)' }} />
+            <div className="h-4 w-[1px] mx-0.5 shrink-0" style={{ backgroundColor: 'var(--border-color)' }} />
           </>
         )}
 
         <button
           onClick={() => setScale((s) => Math.max(0.4, Number((s - 0.1).toFixed(2))))}
-          className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10"
+          className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
           title="Perkecil"
         >
           <ZoomOut className="w-4 h-4" />
@@ -749,7 +751,7 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
 
         <button
           onClick={() => adjustScaleToFit(settings.twoPageSpread)}
-          className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10"
+          className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
           title="Pas ke Layar"
         >
           <RotateCcw className="w-3.5 h-3.5" />
@@ -757,7 +759,7 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
 
         <button
           onClick={() => setScale((s) => Math.min(2.2, Number((s + 0.1).toFixed(2))))}
-          className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10"
+          className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
           title="Perbesar"
         >
           <ZoomIn className="w-4 h-4" />

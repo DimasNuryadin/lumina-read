@@ -74,7 +74,7 @@ export default function ReaderScreen({ book, onBackToLibrary }: ReaderScreenProp
   return (
     <div
       data-theme={settings.theme}
-      className="fixed inset-0 h-screen w-screen overflow-hidden flex flex-col select-none"
+      className="fixed inset-0 h-[100dvh] w-screen overflow-hidden flex flex-col select-none"
       style={{
         backgroundColor: 'var(--bg-page)',
         color: 'var(--text-primary)',
@@ -82,7 +82,11 @@ export default function ReaderScreen({ book, onBackToLibrary }: ReaderScreenProp
     >
       <ReaderToolbar book={book} onBackToLibrary={onBackToLibrary} toc={toc} />
 
-      <main className="flex-1 w-full h-[calc(100vh-56px)] pt-14 overflow-hidden relative flex items-center justify-center">
+      <main
+        className={`flex-1 w-full h-full overflow-hidden relative flex items-center justify-center transition-all duration-300 ${
+          settings.zenMode ? 'px-2 py-3 sm:px-6 sm:py-4' : 'px-3 pt-14 pb-16 sm:px-8 sm:pt-16 sm:pb-16'
+        }`}
+      >
         {book.format === 'pdf' ? (
           <PdfReader book={book} onPageChange={handleProgressUpdate} />
         ) : (

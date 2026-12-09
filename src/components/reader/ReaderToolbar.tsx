@@ -159,13 +159,13 @@ export default function ReaderToolbar({
           isControlsVisible ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0 pointer-events-none'
         }`}
       >
-        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+        <div className="max-w-6xl mx-auto px-2.5 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2">
           {/* Back button & Title */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <button
               onClick={onBackToLibrary}
               aria-label="Kembali ke Rak Buku"
-              className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl border shadow-sm transition-all active:scale-95 text-xs font-bold"
+              className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-xl border shadow-sm transition-all active:scale-95 text-xs font-bold shrink-0"
               style={{
                 backgroundColor: 'var(--bg-surface)',
                 borderColor: 'var(--border-color)',
@@ -176,15 +176,15 @@ export default function ReaderToolbar({
               <span className="hidden sm:inline">Perpustakaan</span>
             </button>
 
-            <div className="flex flex-col max-w-[200px] sm:max-w-md truncate">
+            <div className="flex flex-col min-w-0 flex-1">
               <span
-                className="text-sm font-editorial font-bold truncate leading-tight"
+                className="text-xs sm:text-sm font-editorial font-bold truncate leading-tight"
                 style={{ color: 'var(--text-primary)' }}
               >
                 {book.title}
               </span>
               <span
-                className="text-xs truncate font-medium"
+                className="text-[11px] sm:text-xs truncate font-medium"
                 style={{ color: 'var(--text-secondary)' }}
               >
                 {book.author}
@@ -194,7 +194,7 @@ export default function ReaderToolbar({
 
           {/* Action Toolbar */}
           <div
-            className="flex items-center gap-1 sm:gap-2 px-2.5 py-1.5 rounded-2xl border shadow-sm"
+            className="flex items-center gap-0.5 sm:gap-1.5 px-1.5 sm:px-2.5 py-1 sm:py-1.5 rounded-2xl border shadow-sm shrink-0"
             style={{
               backgroundColor: 'var(--bg-surface)',
               borderColor: 'var(--border-color)',
@@ -208,7 +208,7 @@ export default function ReaderToolbar({
                 setSidebarOpen(true);
               }}
               title="Daftar Isi"
-              className="p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+              className="p-1.5 sm:p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
             >
               <List className="w-4 h-4" />
             </button>
@@ -217,7 +217,7 @@ export default function ReaderToolbar({
             <button
               onClick={handleToggleBookmark}
               title={isBookmarkedCurrent ? 'Hapus Bookmark' : 'Tambah Bookmark'}
-              className="p-2 rounded-xl transition-all"
+              className="p-1.5 sm:p-2 rounded-xl transition-all"
               style={{
                 color: isBookmarkedCurrent ? 'var(--accent)' : 'inherit',
                 backgroundColor: isBookmarkedCurrent ? 'var(--accent-bg)' : 'transparent',
@@ -233,7 +233,7 @@ export default function ReaderToolbar({
                 setSidebarOpen(true);
               }}
               title="Daftar Bookmark"
-              className="p-1.5 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors text-xs font-bold flex items-center gap-1"
+              className="hidden sm:flex p-1.5 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors text-xs font-bold items-center gap-1"
             >
               <span
                 className="px-2 py-0.5 rounded-full text-[11px] font-bold"
@@ -253,16 +253,17 @@ export default function ReaderToolbar({
                 setSidebarOpen(true);
               }}
               title="Pengaturan Tampilan"
-              className="p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+              className="p-1.5 sm:p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
             >
               <Settings className="w-4 h-4" />
             </button>
 
-            {/* Zen Mode Toggle */}
+            {/* Zen Mode / Fullscreen Toggle */}
             <button
               onClick={handleToggleZen}
-              title={settings.zenMode ? 'Keluar dari Zen Mode' : 'Aktifkan Zen Mode (Bebas Distraksi)'}
-              className="p-2 rounded-xl transition-all"
+              title={settings.zenMode ? 'Keluar dari Mode Layar Penuh' : 'Mode Layar Penuh (Zen Mode)'}
+              aria-label={settings.zenMode ? 'Keluar dari Mode Layar Penuh' : 'Mode Layar Penuh'}
+              className="p-1.5 sm:p-2 rounded-xl transition-all"
               style={{
                 color: settings.zenMode ? 'var(--accent)' : 'inherit',
                 backgroundColor: settings.zenMode ? 'var(--accent-bg)' : 'transparent',
