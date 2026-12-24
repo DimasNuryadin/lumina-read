@@ -12,6 +12,7 @@ import {
   type TranslationLangPair,
   type TranslationResult,
 } from '@/lib/reader/studyActions';
+import { readerSpeech, type SpeechStatus } from '@/lib/reader/speech';
 import {
   Copy,
   MessageSquarePlus,
@@ -21,13 +22,17 @@ import {
   BookA,
   Languages,
   Share2,
+  Volume2,
+  Play,
+  Pause,
+  Square,
   Wifi,
   WifiOff,
   Loader2,
 } from 'lucide-react';
 import { goeyToast } from 'goey-toast';
 
-type ActiveStudyPanel = 'none' | 'note' | 'dictionary' | 'translate' | 'share';
+type ActiveStudyPanel = 'none' | 'note' | 'dictionary' | 'translate' | 'share' | 'speech';
 
 interface SelectionPopoverProps {
   quote: string;
@@ -81,15 +86,28 @@ export default function SelectionPopover({
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
 
+  // Read Aloud (TTS) state
+  const [speechStatus, setSpeechStatus] = useState<SpeechStatus>(() => readerSpeech.getStatus());
+  const [speechRate, setSpeechRate] = useState<number>(1.0);
+  const [speechError, setSpeechError] = useState<string | null>(null);
+  const [voiceCount, setVoiceCount] = useState<number>(() => readerSpeech.getVoices().length);
+
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const syncOnline = () => setIsOnline(navigator.onLine);
+    const syncVoices = () => setVoiceCount(readerSpeech.getVoices().length);
     window.addEventListener('online', syncOnline);
     window.addEventListener('offline', syncOnline);
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.addEventListener?.('voiceschanged', syncVoices);
+    }
     return () => {
       window.removeEventListener('online', syncOnline);
       window.removeEventListener('offline', syncOnline);
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.removeEventListener?.('voiceschanged', syncVoices);
+      }
       abortRef.current?.abort();
     };
   }, []);
@@ -345,6 +363,32 @@ export default function SelectionPopover({
         >
           <Share2 className="w-3.5 h-3.5" />
           <span>Bagikan</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => togglePanel('speech')}
+          className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer"
+          style={{
+            backgroundColor:
+              activePanel === 'speech' || speechStatus === 'speaking' || speechStatus === 'paused'
+                ? 'var(--accent-bg)'
+                : 'transparent',
+            borderColor:
+              activePanel === 'speech' || speechStatus === 'speaking' || speechStatus === 'paused'
+                ? 'var(--accent)'
+                : 'var(--border-color)',
+            color:
+              activePanel === 'speech' || speechStatus === 'speaking' || speechStatus === 'paused'
+                ? 'var(--accent-text)'
+                : 'var(--text-primary)',
+          }}
+          title="Baca Nyaring bagian terpilih"
+          aria-label="Baca Nyaring"
+          aria-expanded={activePanel === 'speech'}
+        >
+          <Volume2 className="w-3.5 h-3.5" />
+          <span>Baca Nyaring</span>
         </button>
       </div>
 
@@ -620,6 +664,101 @@ export default function SelectionPopover({
               style={{ backgroundColor: 'var(--accent)' }}
             >
               Bagikan
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Read Aloud (TTS) Panel */}
+      {activePanel === 'speech' && (
+        <div
+          className="mt-2.5 pt-2.5 border-t space-y-2 text-xs"
+          style={{ borderColor: 'var(--border-subtle)' }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-bold">Baca Nyaring (Offline Perangkat)</span>
+            <select
+              aria-label="Kecepatan Baca Nyaring"
+              value={speechRate}
+              onChange={(e) => setSpeechRate(Number(e.target.value))}
+              className="px-2 py-1 rounded-lg border text-xs font-semibold"
+              style={{
+                backgroundColor: 'var(--bg-subtle)',
+                borderColor: 'var(--border-color)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <option value={0.8}>0.8x</option>
+              <option value={1.0}>1.0x</option>
+              <option value={1.25}>1.25x</option>
+              <option value={1.5}>1.5x</option>
+            </select>
+          </div>
+
+          {!readerSpeech.isSupported() ? (
+            <p className="text-amber-600 dark:text-amber-400">
+              Fitur Baca Nyaring (Web Speech API) tidak didukung di browser ini.
+            </p>
+          ) : voiceCount === 0 ? (
+            <p className="text-amber-600 dark:text-amber-400">
+              Tidak ada suara Text-to-Speech yang tersedia di perangkat atau browser ini. Aktifkan paket suara sistem jika ingin menggunakan Baca Nyaring.
+            </p>
+          ) : null}
+
+          {speechError && <p className="text-red-500">{speechError}</p>}
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={!readerSpeech.isSupported() || voiceCount === 0}
+              onClick={() => {
+                setSpeechError(null);
+                readerSpeech.start(
+                  { text: quote, rate: speechRate },
+                  {
+                    onStatusChange: setSpeechStatus,
+                    onError: setSpeechError,
+                  }
+                );
+              }}
+              className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-white font-bold disabled:opacity-50 cursor-pointer"
+              style={{ backgroundColor: 'var(--accent)' }}
+            >
+              <Play className="w-3 h-3" />
+              <span>Mulai</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={speechStatus !== 'speaking'}
+              onClick={() => readerSpeech.pause({ onStatusChange: setSpeechStatus })}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border font-semibold disabled:opacity-40 cursor-pointer"
+              style={{ borderColor: 'var(--border-color)' }}
+            >
+              <Pause className="w-3 h-3" />
+              <span>Jeda</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={speechStatus !== 'paused'}
+              onClick={() => readerSpeech.resume({ onStatusChange: setSpeechStatus })}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border font-semibold disabled:opacity-40 cursor-pointer"
+              style={{ borderColor: 'var(--border-color)' }}
+            >
+              <Play className="w-3 h-3" />
+              <span>Lanjut</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={speechStatus === 'idle' || speechStatus === 'unsupported'}
+              onClick={() => readerSpeech.stop({ onStatusChange: setSpeechStatus })}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border font-semibold disabled:opacity-40 cursor-pointer"
+              style={{ borderColor: 'var(--border-color)' }}
+            >
+              <Square className="w-3 h-3" />
+              <span>Berhenti</span>
             </button>
           </div>
         </div>
