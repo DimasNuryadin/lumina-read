@@ -5,6 +5,7 @@ import { pushPositionHistory } from '@/lib/reader/positionHistory';
 import type {
   ReaderSettings,
   ReaderTheme,
+  ColorTheme,
   FontFamily,
   PageTurnAnimation,
   PdfDarkModeStyle,
@@ -30,6 +31,7 @@ interface ReaderStoreState {
   // User settings (persisted)
   settings: ReaderSettings;
   setTheme: (theme: ReaderTheme) => void;
+  setColorTheme: (colorTheme: ColorTheme) => void;
   setFontSize: (fontSize: number) => void;
   setFontFamily: (fontFamily: FontFamily) => void;
   setLineHeight: (lineHeight: number) => void;
@@ -89,7 +91,8 @@ interface ReaderStoreState {
 }
 
 const DEFAULT_SETTINGS: ReaderSettings = {
-  theme: 'sepia',
+  theme: 'light',
+  colorTheme: 'terracotta',
   fontSize: 18,
   fontFamily: 'serif',
   lineHeight: 1.7,
@@ -107,6 +110,8 @@ export const useReaderStore = create<ReaderStoreState>()(
       settings: DEFAULT_SETTINGS,
       setTheme: (theme) =>
         set((state) => ({ settings: { ...state.settings, theme } })),
+      setColorTheme: (colorTheme) =>
+        set((state) => ({ settings: { ...state.settings, colorTheme } })),
       setFontSize: (fontSize) =>
         set((state) => ({ settings: { ...state.settings, fontSize } })),
       setFontFamily: (fontFamily) =>

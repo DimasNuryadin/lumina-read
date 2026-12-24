@@ -369,20 +369,20 @@ const RealisticBookStage = forwardRef<RealisticBookStageHandle, RealisticBookSta
     // Theme-aware book cover & paper edge colors
     const coverBg =
       theme === 'dark'
-        ? 'linear-gradient(90deg,#1c1917,#292524 4%,#221f1d 94%,#332e2a)'
+        ? 'linear-gradient(90deg,#11141a,#1b2029 4%,#161a22 94%,#232936)'
         : theme === 'sepia'
-        ? 'linear-gradient(90deg,#6e3e26,#9a5433 3%,#834628 7%,#7a3c22 94%,#a6633d)'
-        : 'linear-gradient(90deg,#7c4d34,#a76949 3%,#8f583c 7%,#844d33 94%,#b07250)';
+        ? 'linear-gradient(90deg,#734027,#aa5d38 3%,#8f4b2a 7%,#864023 94%,#b26c43)'
+        : 'linear-gradient(90deg,#d1cbc0,#e4dfd6 3%,#dad4ca 7%,#cfc9be 94%,#e7e3da)';
 
     const paperEdgeBg =
       theme === 'dark'
-        ? 'repeating-linear-gradient(90deg,#27272a 0,#323236 1px,#222226 2px,#2c2c30 3px)'
+        ? 'repeating-linear-gradient(90deg,#1c212b 0,#262c38 1px,#171b23 2px,#212631 3px)'
         : theme === 'sepia'
         ? 'repeating-linear-gradient(90deg,#c6b896 0,#f4e7ca 1px,#b7a98c 2px,#eadcbf 3px)'
-        : 'repeating-linear-gradient(90deg,#d6d1c4 0,#f7f4ec 1px,#c8c2b4 2px,#eee9dc 3px)';
+        : 'repeating-linear-gradient(90deg,#dbd6cb 0,#f6f3ec 1px,#d0cabf 2px,#eeebe3 3px)';
 
     const paperBackBg =
-      theme === 'dark' ? '#18181b' : theme === 'sepia' ? '#f6edd5' : '#f7f5ef';
+      theme === 'dark' ? '#14171f' : theme === 'sepia' ? '#f6edd5' : '#faf8f3';
 
     const curlGeo =
       animState?.mode === 'curl'
@@ -413,12 +413,14 @@ const RealisticBookStage = forwardRef<RealisticBookStageHandle, RealisticBookSta
           aria-hidden="true"
           className="absolute pointer-events-none rounded-[6px_9px_10px_5px] transition-all duration-200"
           style={{
-            inset: '-3px -4px -5px -4px',
+            inset: '-5px -8px -8px',
             background: coverBg,
             boxShadow:
               theme === 'dark'
-                ? '0 3px 0 #09090b, 0 18px 34px -8px rgba(0,0,0,0.85)'
-                : '0 3px 0 #42241a, 0 16px 30px -7px rgba(0,0,0,0.35), 0 5px 10px rgba(0,0,0,0.18)',
+                ? '0 3px 0 #050608, 0 18px 34px -8px rgba(0,0,0,0.85)'
+                : theme === 'sepia'
+                ? '0 3px 0 #42241a, 0 16px 30px -7px rgba(0,0,0,0.45), 0 5px 10px rgba(0,0,0,0.24)'
+                : '0 2px 0 #beb8ac, 0 14px 28px -8px rgba(0,0,0,0.16), 0 4px 8px rgba(0,0,0,0.08)',
           }}
         />
 

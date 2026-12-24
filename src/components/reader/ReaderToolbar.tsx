@@ -10,6 +10,7 @@ import type {
 } from '@/types/book';
 import type { BookSearchRunner, SearchProgress } from '@/lib/reader/search';
 import { useReaderStore } from '@/lib/store/useReaderStore';
+import { COLOR_THEMES, resolveColorTheme } from '@/lib/theme/colorThemes';
 import {
   addBookmark,
   getAnnotationsByBookId,
@@ -82,6 +83,7 @@ export default function ReaderToolbar({
   const {
     settings,
     setTheme,
+    setColorTheme,
     setFontSize,
     setFontFamily,
     setPageTurnAnimation,
@@ -379,19 +381,23 @@ export default function ReaderToolbar({
     <>
       {/* Top Floating Navigation Header */}
       <header
-        className={`fixed top-0 inset-x-0 z-40 transition-all duration-300 ${
+        className={`fixed top-0 inset-x-0 z-40 border-b backdrop-blur-md transition-all duration-300 ${
           isControlsVisible ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0 pointer-events-none'
         }`}
+        style={{
+          backgroundColor: 'color-mix(in srgb, var(--bg-surface) 84%, transparent)',
+          borderColor: 'var(--border-subtle)',
+        }}
       >
-        <div className="max-w-6xl mx-auto px-2.5 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2">
+        <div className="max-w-6xl mx-auto px-2.5 sm:px-4 py-2 flex items-center justify-between gap-2">
           {/* Back button & Title */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <button
               onClick={onBackToLibrary}
               aria-label="Kembali ke Rak Buku"
-              className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-xl border shadow-sm transition-all active:scale-95 text-xs font-bold shrink-0"
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border transition-all active:scale-95 text-xs font-semibold shrink-0 cursor-pointer"
               style={{
-                backgroundColor: 'var(--bg-surface)',
+                backgroundColor: 'var(--bg-subtle)',
                 borderColor: 'var(--border-color)',
                 color: 'var(--text-primary)',
               }}
@@ -409,7 +415,7 @@ export default function ReaderToolbar({
               </span>
               <span
                 className="text-[11px] sm:text-xs truncate font-medium"
-                style={{ color: 'var(--text-secondary)' }}
+                style={{ color: 'var(--text-muted)' }}
               >
                 {book.author}
               </span>
@@ -1318,7 +1324,7 @@ export default function ReaderToolbar({
 
                       <button
                         onClick={() => setTheme('dark')}
-                        className="flex flex-col items-center gap-1.5 p-3 rounded-xl border text-xs font-bold transition-all"
+                        className="flex flex-col items-center gap-1.5 p-3 rounded-xl border text-xs font-bold transition-all cursor-pointer"
                         style={{
                           backgroundColor: settings.theme === 'dark' ? 'var(--accent-bg)' : 'var(--bg-subtle)',
                           borderColor: settings.theme === 'dark' ? 'var(--accent)' : 'var(--border-color)',
@@ -1326,8 +1332,42 @@ export default function ReaderToolbar({
                         }}
                       >
                         <Moon className="w-5 h-5 text-indigo-400" />
-                        Midnight
+                        Dark Mode
                       </button>
+                    </div>
+                  </div>
+
+                  {/* Color Theme Accent Selector */}
+                  <div>
+                    <label
+                      className="text-xs font-bold tracking-wider uppercase mb-2.5 block"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      Tema Warna Aksen
+                    </label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {COLOR_THEMES.map((ct) => {
+                        const active = resolveColorTheme(settings.colorTheme) === ct.id;
+                        return (
+                          <button
+                            key={ct.id}
+                            type="button"
+                            onClick={() => setColorTheme(ct.id)}
+                            className="flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs font-semibold transition-all cursor-pointer"
+                            style={{
+                              backgroundColor: active ? 'var(--accent-bg)' : 'var(--bg-subtle)',
+                              borderColor: active ? 'var(--accent)' : 'var(--border-color)',
+                              color: active ? 'var(--accent-text)' : 'var(--text-primary)',
+                            }}
+                          >
+                            <span
+                              className="w-3.5 h-3.5 rounded-full shrink-0 border border-black/15 dark:border-white/20"
+                              style={{ backgroundColor: ct.swatch }}
+                            />
+                            <span className="truncate">{ct.label}</span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 

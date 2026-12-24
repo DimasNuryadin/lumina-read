@@ -6,17 +6,17 @@
     --bg-page: #FAF9F6;
     --bg-surface: #FFFFFF;
     --bg-surface-elevated: #FFFFFF;
-    --bg-subtle: #F2EFE9;
-    --border-color: #E6E2D8;
-    --border-subtle: #EFECE4;
-    --text-primary: #1C1917;
-    --text-secondary: #44403C;
-    --text-muted: #78716C;
+    --bg-subtle: #F3F1EC;
+    --border-color: #E4E0D8;
+    --border-subtle: #EFECE6;
+    --text-primary: #18181B;
+    --text-secondary: #3F3F46;
+    --text-muted: #71717A;
     --accent: #C2410C;
     --accent-bg: #FFEDD5;
     --accent-text: #9A3412;
     --book-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.08), 0 8px 10px -6px rgba(0, 0, 0, 0.04);
-    --book-shadow-hover: 0 20px 30px -10px rgba(0, 0, 0, 0.15), 0 10px 15px -5px rgba(0, 0, 0, 0.08);
+    --book-shadow-hover: 0 20px 30px -10px rgba(0, 0, 0, 0.14), 0 10px 15px -5px rgba(0, 0, 0, 0.07);
   }
 
   [data-theme="sepia"] {
@@ -37,20 +37,96 @@
   }
 
   [data-theme="dark"] {
-    --bg-page: #0C0C0E;
-    --bg-surface: #151518;
-    --bg-surface-elevated: #1F1F23;
-    --bg-subtle: #24242A;
-    --border-color: #2E2E36;
-    --border-subtle: #222228;
+    --bg-page: #090B0E;
+    --bg-surface: #11141A;
+    --bg-surface-elevated: #181C24;
+    --bg-subtle: #1D222B;
+    --border-color: rgba(255, 255, 255, 0.11);
+    --border-subtle: rgba(255, 255, 255, 0.07);
     --text-primary: #F4F4F5;
     --text-secondary: #D4D4D8;
-    --text-muted: #A1A1AA;
-    --accent: #F59E0B;
-    --accent-bg: #2E2412;
-    --accent-text: #FBBF24;
-    --book-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.6), 0 8px 10px -6px rgba(0, 0, 0, 0.4);
-    --book-shadow-hover: 0 22px 35px -8px rgba(0, 0, 0, 0.8), 0 12px 18px -4px rgba(0, 0, 0, 0.5);
+    --text-muted: #9CA3AF;
+    --accent: #EA580C;
+    --accent-bg: rgba(234, 88, 12, 0.18);
+    --accent-text: #FDBA74;
+    --book-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.65), 0 8px 10px -6px rgba(0, 0, 0, 0.45);
+    --book-shadow-hover: 0 22px 35px -8px rgba(0, 0, 0, 0.85), 0 12px 18px -4px rgba(0, 0, 0, 0.55);
+  }
+
+  /* Color Theme Accent Presets (Light & Sepia) */
+  :root[data-accent="terracotta"],
+  [data-theme][data-accent="terracotta"] {
+    --accent: #C2410C;
+    --accent-bg: #FFEDD5;
+    --accent-text: #9A3412;
+  }
+  :root[data-accent="amber"],
+  [data-theme][data-accent="amber"] {
+    --accent: #B45309;
+    --accent-bg: #FEF3C7;
+    --accent-text: #92400E;
+  }
+  :root[data-accent="emerald"],
+  [data-theme][data-accent="emerald"] {
+    --accent: #047857;
+    --accent-bg: #D1FAE5;
+    --accent-text: #065F46;
+  }
+  :root[data-accent="cobalt"],
+  [data-theme][data-accent="cobalt"] {
+    --accent: #1D4ED8;
+    --accent-bg: #DBEAFE;
+    --accent-text: #1E40AF;
+  }
+  :root[data-accent="indigo"],
+  [data-theme][data-accent="indigo"] {
+    --accent: #4338CA;
+    --accent-bg: #E0E7FF;
+    --accent-text: #3730A3;
+  }
+  :root[data-accent="rose"],
+  [data-theme][data-accent="rose"] {
+    --accent: #BE123C;
+    --accent-bg: #FFE4E6;
+    --accent-text: #9F1239;
+  }
+
+  /* Color Theme Accent Presets (Dark Mode overrides for crisp WCAG contrast) */
+  :root[data-theme="dark"][data-accent="terracotta"],
+  [data-theme="dark"][data-accent="terracotta"] {
+    --accent: #EA580C;
+    --accent-bg: rgba(234, 88, 12, 0.18);
+    --accent-text: #FDBA74;
+  }
+  :root[data-theme="dark"][data-accent="amber"],
+  [data-theme="dark"][data-accent="amber"] {
+    --accent: #D97706;
+    --accent-bg: rgba(245, 158, 11, 0.18);
+    --accent-text: #FCD34D;
+  }
+  :root[data-theme="dark"][data-accent="emerald"],
+  [data-theme="dark"][data-accent="emerald"] {
+    --accent: #059669;
+    --accent-bg: rgba(16, 185, 129, 0.18);
+    --accent-text: #6EE7B7;
+  }
+  :root[data-theme="dark"][data-accent="cobalt"],
+  [data-theme="dark"][data-accent="cobalt"] {
+    --accent: #2563EB;
+    --accent-bg: rgba(59, 130, 246, 0.2);
+    --accent-text: #93C5FD;
+  }
+  :root[data-theme="dark"][data-accent="indigo"],
+  [data-theme="dark"][data-accent="indigo"] {
+    --accent: #4F46E5;
+    --accent-bg: rgba(99, 102, 241, 0.2);
+    --accent-text: #A5B4FC;
+  }
+  :root[data-theme="dark"][data-accent="rose"],
+  [data-theme="dark"][data-accent="rose"] {
+    --accent: #E11D48;
+    --accent-bg: rgba(244, 63, 94, 0.18);
+    --accent-text: #FDA4AF;
   }
 
   body {

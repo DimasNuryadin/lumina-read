@@ -2,6 +2,8 @@ export type BookFormat = 'pdf' | 'epub' | 'txt' | 'cbz' | 'mobi';
 
 export type ReaderTheme = 'light' | 'sepia' | 'dark';
 
+export type ColorTheme = 'terracotta' | 'amber' | 'emerald' | 'cobalt' | 'indigo' | 'rose';
+
 export type FontFamily = 'serif' | 'sans' | 'mono';
 
 export type PageTurnAnimation = 'curl' | 'slide' | 'fade' | 'none';
@@ -77,6 +79,7 @@ export interface Bookmark {
 
 export interface ReaderSettings {
   theme: ReaderTheme;
+  colorTheme?: ColorTheme;
   fontSize: number; // in px
   fontFamily: FontFamily;
   lineHeight: number;

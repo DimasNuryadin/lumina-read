@@ -13,6 +13,7 @@ import {
   tryAcquireReadingLease,
 } from '@/lib/stats/readingTracker';
 import { useReaderStore } from '@/lib/store/useReaderStore';
+import { resolveColorTheme } from '@/lib/theme/colorThemes';
 import ReaderToolbar from './ReaderToolbar';
 import confetti from 'canvas-confetti';
 
@@ -219,12 +220,20 @@ export default function ReaderScreen({
     [book.format, requestNavigation]
   );
 
+  const deskBackground =
+    settings.theme === 'dark'
+      ? 'radial-gradient(ellipse at 50% 25%, #131720, #090B0E 88%)'
+      : settings.theme === 'sepia'
+      ? 'radial-gradient(ellipse at 50% 25%, #EFE6D0, #DFD3B8 88%)'
+      : 'radial-gradient(ellipse at 50% 25%, #F2F0EB, #E4E0D8 88%)';
+
   return (
     <div
       data-theme={settings.theme}
+      data-accent={resolveColorTheme(settings.colorTheme)}
       className="fixed inset-0 h-[100dvh] w-screen overflow-hidden flex flex-col select-none"
       style={{
-        backgroundColor: 'var(--bg-page)',
+        background: deskBackground,
         color: 'var(--text-primary)',
       }}
     >
