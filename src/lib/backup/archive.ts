@@ -12,6 +12,7 @@ import type {
   ReaderSettings,
   ReadingPositionEntry,
   ReadingStatRecord,
+  Flashcard,
 } from '@/types/book';
 
 export const BACKUP_SCHEMA_VERSION = 2;
@@ -46,6 +47,7 @@ export interface BackupManifest {
   annotations: Annotation[];
   collections?: Collection[];
   readingStats?: ReadingStatRecord[];
+  flashcards?: Flashcard[];
   userSettings?: Partial<ReaderSettings>;
 }
 
@@ -100,12 +102,13 @@ function getMimeTypeForFormat(format: BookFormat): string {
  * Computes scope and size summary before exporting a local backup archive.
  */
 export async function getBackupExportSummary(): Promise<BackupExportSummary> {
-  const [books, bookmarks, annotations, collections, readingStats] = await Promise.all([
+  const [books, bookmarks, annotations, collections, readingStats, flashcards] = await Promise.all([
     db.books.toArray(),
     db.bookmarks.toArray(),
     db.annotations.toArray(),
     db.collections.toArray(),
     db.readingStats.toArray(),
+    db.flashcards.toArray(),
   ]);
 
   const totalBinaryBytes = books.reduce(
@@ -135,12 +138,13 @@ export async function exportBackupArchive(): Promise<{
   filename: string;
   summary: BackupExportSummary;
 }> {
-  const [books, bookmarks, annotations, collections, readingStats] = await Promise.all([
+  const [books, bookmarks, annotations, collections, readingStats, flashcards] = await Promise.all([
     db.books.toArray(),
     db.bookmarks.toArray(),
     db.annotations.toArray(),
     db.collections.toArray(),
     db.readingStats.toArray(),
+    db.flashcards.toArray(),
   ]);
 
   const zip = new JSZip();
@@ -182,13 +186,14 @@ export async function exportBackupArchive(): Promise<{
   const manifest: BackupManifest = {
     app: 'lumina-read',
     schemaVersion: BACKUP_SCHEMA_VERSION,
-    dbVersion: 4,
+    dbVersion: 5,
     exportedAt: Date.now(),
     books: manifestBooks,
     bookmarks,
     annotations,
     collections,
     readingStats,
+    flashcards,
     userSettings,
   };
 
@@ -415,7 +420,7 @@ export async function restoreBackupArchive(
 
   await db.transaction(
     'rw',
-    [db.books, db.bookmarks, db.annotations, db.collections, db.readingStats],
+    [db.books, db.bookmarks, db.annotations, db.collections, db.readingStats, db.flashcards],
     async () => {
     const bookIdMap = new Map<string, string>();
     const collectionIdMap = new Map<string, string>();
@@ -644,6 +649,37 @@ export async function restoreBackupArchive(
           Math.max(0, stat.activeSeconds || 0)
         ),
         updatedAt: Math.max(existingStat?.updatedAt ?? 0, stat.updatedAt || Date.now()),
+      });
+    }
+
+    // Restore flashcards & review schedules (L5c)
+    const incomingFlashcards = Array.isArray(inspected.manifest.flashcards)
+      ? inspected.manifest.flashcards
+      : [];
+    if (options.mode === 'replace') {
+      await db.flashcards.clear();
+    }
+    const existingFlashcards = options.mode === 'replace' ? [] : await db.flashcards.toArray();
+    const flashcardKeys = new Set(
+      existingFlashcards.map((fc) => `${fc.bookId}::${fc.front.trim()}::${fc.back.trim()}`)
+    );
+    for (const fc of incomingFlashcards) {
+      if (options.signal?.aborted) {
+        throw new Error('Pemulihan dibatalkan.');
+      }
+      const mappedBookId = bookIdMap.get(fc.bookId);
+      if (!mappedBookId) continue;
+      const dedupeKey = `${mappedBookId}::${fc.front.trim()}::${fc.back.trim()}`;
+      if (flashcardKeys.has(dedupeKey)) continue;
+      flashcardKeys.add(dedupeKey);
+
+      await db.flashcards.put({
+        ...fc,
+        id:
+          options.mode === 'merge' && existingFlashcards.some((x) => x.id === fc.id)
+            ? `fc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+            : fc.id,
+        bookId: mappedBookId,
       });
     }
 

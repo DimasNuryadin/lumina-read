@@ -5,10 +5,19 @@ import type {
   Annotation,
   Book,
   Bookmark,
+  Flashcard,
+  FlashcardReviewRating,
   HighlightColor,
   NavigationTarget,
 } from '@/types/book';
-import { db } from '@/lib/db';
+import { db, deleteFlashcard, saveFlashcard } from '@/lib/db';
+import {
+  createFlashcardFromAnnotation,
+  flashcardToNavigationTarget,
+  getActiveFlashcards,
+  getDueFlashcards,
+  scheduleNextFlashcardReview,
+} from '@/lib/knowledge/flashcards';
 import { HIGHLIGHT_COLOR_LIST } from '@/lib/reader/annotations';
 import {
   buildBookKnowledgeSummaries,
@@ -37,6 +46,9 @@ import {
   Loader2,
   FileDown,
   Image as ImageIcon,
+  Layers,
+  RotateCw,
+  Trash2,
 } from 'lucide-react';
 
 interface KnowledgeLibraryModalProps {
@@ -54,6 +66,7 @@ export default function KnowledgeLibraryModal({
 }: KnowledgeLibraryModalProps) {
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
+  const [flashcards, setFlashcards] = useState<Flashcard[]>([]);
   const [allBooks, setAllBooks] = useState<Book[]>(books);
   const [query, setQuery] = useState<string>('');
   const [bookFilter, setBookFilter] = useState<string>('all');
@@ -62,7 +75,8 @@ export default function KnowledgeLibraryModal({
   const [includeBookContent, setIncludeBookContent] = useState<boolean>(false);
   const [contentResults, setContentResults] = useState<CrossBookKnowledgeItem[] | null>(null);
   const [isSearchingContent, setIsSearchingContent] = useState<boolean>(false);
-  const [activeView, setActiveView] = useState<'items' | 'summaries'>('items');
+  const [activeView, setActiveView] = useState<'items' | 'summaries' | 'flashcards'>('items');
+  const [flippedCardIds, setFlippedCardIds] = useState<Record<string, boolean>>({});
   const [quoteCardInput, setQuoteCardInput] = useState<QuoteCardInput | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -73,11 +87,13 @@ export default function KnowledgeLibraryModal({
       db.books.toArray(),
       db.annotations.toArray(),
       db.bookmarks.toArray(),
-    ]).then(([dbBooks, dbAnns, dbBookmarks]) => {
+      db.flashcards.toArray(),
+    ]).then(([dbBooks, dbAnns, dbBookmarks, dbFlashcards]) => {
       if (cancelled) return;
       setAllBooks(dbBooks);
       setAnnotations(dbAnns);
       setBookmarks(dbBookmarks);
+      setFlashcards(dbFlashcards);
     });
     return () => {
       cancelled = true;
@@ -185,6 +201,55 @@ export default function KnowledgeLibraryModal({
     colorFilter,
   ]);
 
+  const activeFlashcards = useMemo(
+    () => getActiveFlashcards(flashcards, activeBooks),
+    [flashcards, activeBooks]
+  );
+
+  const dueFlashcards = useMemo(
+    () => getDueFlashcards(flashcards, activeBooks),
+    [flashcards, activeBooks]
+  );
+
+  const handleCreateFlashcard = async (annId: string) => {
+    const ann = annotations.find((a) => a.id === annId);
+    if (!ann) return;
+    const book = bookMap.get(ann.bookId);
+    if (!book) return;
+    const existing = flashcards.find((fc) => fc.annotationId === ann.id);
+    if (existing) {
+      setActiveView('flashcards');
+      goeyToast.info('Flashcard untuk sorotan ini sudah tersedia.');
+      return;
+    }
+    const card = createFlashcardFromAnnotation({
+      annotation: ann,
+      bookTitle: book.title,
+    });
+    await saveFlashcard(card);
+    setFlashcards((prev) => [card, ...prev]);
+    goeyToast.success('Flashcard dibuat dari sorotan.');
+  };
+
+  const handleReviewFlashcard = async (
+    card: Flashcard,
+    rating: FlashcardReviewRating
+  ) => {
+    const updated = scheduleNextFlashcardReview(card, rating);
+    await saveFlashcard(updated);
+    setFlashcards((prev) => prev.map((fc) => (fc.id === updated.id ? updated : fc)));
+    setFlippedCardIds((prev) => ({ ...prev, [card.id]: false }));
+    goeyToast.success(
+      `Ulasan disimpan · Jadwal berikutnya ${updated.intervalDays} hari lagi`
+    );
+  };
+
+  const handleDeleteFlashcard = async (id: string) => {
+    await deleteFlashcard(id);
+    setFlashcards((prev) => prev.filter((fc) => fc.id !== id));
+    goeyToast.info('Flashcard dihapus.');
+  };
+
   if (!isOpen) return null;
 
   const triggerDownload = (blob: Blob, filename: string) => {
@@ -281,6 +346,19 @@ export default function KnowledgeLibraryModal({
                 }}
               >
                 Ringkasan per Buku ({summaries.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('flashcards')}
+                className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer"
+                style={{
+                  backgroundColor: activeView === 'flashcards' ? 'var(--accent-bg)' : 'var(--bg-surface)',
+                  borderColor: activeView === 'flashcards' ? 'var(--accent)' : 'var(--border-color)',
+                  color: activeView === 'flashcards' ? 'var(--accent-text)' : 'var(--text-primary)',
+                }}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>Flashcard ({dueFlashcards.length}/{activeFlashcards.length})</span>
               </button>
               <button
                 type="button"
@@ -412,7 +490,143 @@ export default function KnowledgeLibraryModal({
             </div>
           )}
 
-          {activeView === 'summaries' ? (
+          {activeView === 'flashcards' ? (
+            activeFlashcards.length === 0 ? (
+              <p className="text-xs text-center py-8" style={{ color: 'var(--text-muted)' }}>
+                Belum ada flashcard. Klik “+ Flashcard” pada sorotan di tab Catatan & Pencarian untuk mulai berlatih ulasan berkala.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold">
+                    Jatuh Tempo: {dueFlashcards.length} kartu · Total: {activeFlashcards.length} kartu
+                  </span>
+                </div>
+                {activeFlashcards.map((card) => {
+                  const isFlipped = Boolean(flippedCardIds[card.id]);
+                  const isDue = dueFlashcards.some((d) => d.id === card.id);
+                  const sourceBook = bookMap.get(card.bookId);
+                  const navTarget = flashcardToNavigationTarget(card);
+
+                  return (
+                    <div
+                      key={card.id}
+                      className="p-3.5 rounded-xl border space-y-2.5"
+                      style={{
+                        backgroundColor: 'var(--bg-subtle)',
+                        borderColor: isDue ? 'var(--accent)' : 'var(--border-color)',
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-bold truncate" style={{ color: 'var(--text-secondary)' }}>
+                          {card.sourceLabel}
+                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span
+                            className="px-2 py-0.5 rounded font-semibold"
+                            style={{
+                              backgroundColor: isDue ? 'var(--accent-bg)' : 'var(--bg-surface)',
+                              color: isDue ? 'var(--accent-text)' : 'var(--text-muted)',
+                            }}
+                          >
+                            {isDue ? 'Jatuh Tempo' : `Ulas ${card.intervalDays}h lagi`}
+                          </span>
+                          {sourceBook && navTarget && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onClose();
+                                onOpenBookAtTarget(sourceBook, navTarget);
+                              }}
+                              className="inline-flex items-center gap-0.5 font-semibold hover:underline cursor-pointer"
+                              style={{ color: 'var(--accent-text)' }}
+                            >
+                              <span>Buka Sumber</span>
+                              <ArrowUpRight className="w-3 h-3" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteFlashcard(card.id)}
+                            aria-label="Hapus flashcard"
+                            className="p-1 rounded text-red-500 hover:bg-red-500/10 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div
+                        className="p-3 rounded-lg border text-xs leading-relaxed"
+                        style={{
+                          backgroundColor: 'var(--bg-surface)',
+                          borderColor: 'var(--border-color)',
+                        }}
+                      >
+                        {!isFlipped ? (
+                          <p className="font-medium">“{card.front}”</p>
+                        ) : (
+                          <div className="space-y-1">
+                            <p className="text-[11px] font-bold" style={{ color: 'var(--accent-text)' }}>
+                              Jawaban / Catatan:
+                            </p>
+                            <p>{card.back}</p>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFlippedCardIds((prev) => ({ ...prev, [card.id]: !isFlipped }))
+                          }
+                          className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-bold cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
+                          style={{ borderColor: 'var(--border-color)' }}
+                        >
+                          <RotateCw className="w-3 h-3" />
+                          <span>{isFlipped ? 'Lihat Depan' : 'Balik Kartu'}</span>
+                        </button>
+
+                        {isFlipped && (
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            {(
+                              [
+                                { id: 'again', label: 'Ulangi' },
+                                { id: 'hard', label: 'Sulit' },
+                                { id: 'good', label: 'Baik' },
+                                { id: 'easy', label: 'Mudah' },
+                              ] as const
+                            ).map((btn) => (
+                              <button
+                                key={btn.id}
+                                type="button"
+                                onClick={() => handleReviewFlashcard(card, btn.id)}
+                                className="px-2.5 py-1 rounded-lg border font-bold cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
+                                style={{
+                                  backgroundColor:
+                                    btn.id === 'good' || btn.id === 'easy'
+                                      ? 'var(--accent-bg)'
+                                      : 'var(--bg-surface)',
+                                  borderColor: 'var(--border-color)',
+                                  color:
+                                    btn.id === 'good' || btn.id === 'easy'
+                                      ? 'var(--accent-text)'
+                                      : 'var(--text-primary)',
+                                }}
+                              >
+                                {btn.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )
+          ) : activeView === 'summaries' ? (
             summaries.length === 0 ? (
               <p className="text-xs text-center py-8" style={{ color: 'var(--text-muted)' }}>
                 Belum ada buku aktif di perpustakaan Anda.
@@ -503,6 +717,18 @@ export default function KnowledgeLibraryModal({
                       <span style={{ color: 'var(--text-muted)' }}>· {item.chapterLabel}</span>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
+                      {item.sourceType === 'annotation' && (
+                        <button
+                          type="button"
+                          onClick={() => handleCreateFlashcard(item.id.replace(/^ann-/, ''))}
+                          aria-label={`Buat flashcard dari ${item.bookTitle}`}
+                          className="inline-flex items-center gap-1 font-semibold hover:underline cursor-pointer"
+                          style={{ color: 'var(--text-secondary)' }}
+                        >
+                          <Layers className="w-3 h-3" />
+                          <span>+ Flashcard</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() =>
