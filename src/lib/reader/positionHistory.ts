@@ -39,7 +39,7 @@ export function positionEntryToNavigationTarget(
   format: BookFormat,
   entry: ReadingPositionEntry
 ): NavigationTarget | null {
-  if (format === 'pdf' || format === 'txt') {
+  if (format === 'pdf' || format === 'txt' || format === 'cbz') {
     if (typeof entry.location === 'number' && Number.isFinite(entry.location) && entry.location >= 1) {
       return { format, page: Math.floor(entry.location) };
     }

@@ -14,7 +14,7 @@ export function isRecoverableBookmarkLocation(
   format: BookFormat,
   location: unknown
 ): boolean {
-  if (format === 'pdf' || format === 'txt') {
+  if (format === 'pdf' || format === 'txt' || format === 'cbz') {
     return typeof location === 'number' && Number.isFinite(location) && location >= 1;
   }
   return typeof location === 'string' && location.trim().startsWith('epubcfi(');
@@ -32,7 +32,7 @@ export function bookmarkToNavigationTarget(
     return null;
   }
 
-  if (format === 'pdf' || format === 'txt') {
+  if (format === 'pdf' || format === 'txt' || format === 'cbz') {
     return { format, page: Math.floor(location as number) };
   }
 
@@ -48,7 +48,7 @@ export function findBookmarkAtCurrentLocation(
   currentPage: number,
   currentCfi: string | null
 ): Bookmark | undefined {
-  if (format === 'pdf' || format === 'txt') {
+  if (format === 'pdf' || format === 'txt' || format === 'cbz') {
     return bookmarks.find(
       (b) => typeof b.location === 'number' && b.location === currentPage
     );

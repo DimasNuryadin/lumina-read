@@ -1,4 +1,4 @@
-export type BookFormat = 'pdf' | 'epub' | 'txt';
+export type BookFormat = 'pdf' | 'epub' | 'txt' | 'cbz';
 
 export type ReaderTheme = 'light' | 'sepia' | 'dark';
 
@@ -122,7 +122,8 @@ export interface Annotation {
 export type NavigationTarget =
   | { format: 'pdf'; page: number }
   | { format: 'epub'; target: string }
-  | { format: 'txt'; page: number };
+  | { format: 'txt'; page: number }
+  | { format: 'cbz'; page: number };
 
 export interface NavigationRequest {
   id: number;
