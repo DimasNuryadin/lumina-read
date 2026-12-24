@@ -1,12 +1,13 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import type { Book, Collection, CollectionKind } from '@/types/book';
+import type { Book, Collection, CollectionKind, NavigationTarget } from '@/types/book';
 import BookCard from './BookCard';
 import DropzoneUploader from './DropzoneUploader';
 import BackupModal from './BackupModal';
 import FeedbackModal from './FeedbackModal';
 import ReadingStatsModal from './ReadingStatsModal';
+import KnowledgeLibraryModal from './KnowledgeLibraryModal';
 import { createDemoBook } from '@/lib/demo/sampleBook';
 import { parseBookFile } from '@/lib/parsers/bookParser';
 import {
@@ -59,7 +60,7 @@ import {
 
 interface BookshelfProps {
   books: Book[];
-  onOpenBook: (book: Book) => void;
+  onOpenBook: (book: Book, target?: NavigationTarget) => void;
   onRefreshBooks: () => void;
 }
 
@@ -78,6 +79,7 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
   const [isBackupModalOpen, setIsBackupModalOpen] = useState<boolean>(false);
   const [isFeedbackModalOpen, setIsFeedbackModalOpen] = useState<boolean>(false);
   const [isStatsModalOpen, setIsStatsModalOpen] = useState<boolean>(false);
+  const [isKnowledgeModalOpen, setIsKnowledgeModalOpen] = useState<boolean>(false);
   const [storageStatus, setStorageStatus] = useState<StorageStatus | null>(null);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [trashedBooks, setTrashedBooks] = useState<Book[]>([]);
@@ -394,6 +396,22 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
 
           {/* Right Actions */}
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsKnowledgeModalOpen(true)}
+              title="Perpustakaan Pengetahuan & Pencarian Lintas Buku"
+              aria-label="Perpustakaan Pengetahuan"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all active:scale-95 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--bg-subtle)',
+                borderColor: 'var(--border-color)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+              <span className="hidden md:inline">Pengetahuan</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setIsStatsModalOpen(true)}
@@ -1040,6 +1058,13 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
         books={books}
         onClose={() => setIsStatsModalOpen(false)}
         onOpenBook={onOpenBook}
+      />
+
+      <KnowledgeLibraryModal
+        isOpen={isKnowledgeModalOpen}
+        books={books}
+        onClose={() => setIsKnowledgeModalOpen(false)}
+        onOpenBookAtTarget={(book, target) => onOpenBook(book, target)}
       />
 
       {/* Explicit Confirmation Dialog for Permanent Deletion */}

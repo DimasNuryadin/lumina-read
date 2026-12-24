@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
-import type { Book, TableOfContentsItem } from '@/types/book';
+import type { Book, NavigationTarget, TableOfContentsItem } from '@/types/book';
 import type { BookSearchRunner } from '@/lib/reader/search';
 import { stopReaderSpeech } from '@/lib/reader/speech';
 import { addActiveReadingSeconds } from '@/lib/db';
@@ -48,10 +48,15 @@ const EpubReader = dynamic(() => import('./EpubReader'), {
 
 interface ReaderScreenProps {
   book: Book;
+  initialNavigation?: NavigationTarget | null;
   onBackToLibrary: () => void;
 }
 
-export default function ReaderScreen({ book, onBackToLibrary }: ReaderScreenProps) {
+export default function ReaderScreen({
+  book,
+  initialNavigation = null,
+  onBackToLibrary,
+}: ReaderScreenProps) {
   const { settings, setActiveBook, requestNavigation } = useReaderStore();
   const [toc, setToc] = useState<TableOfContentsItem[]>([]);
   const [hasCelebrated, setHasCelebrated] = useState<boolean>(false);
@@ -65,11 +70,14 @@ export default function ReaderScreen({ book, onBackToLibrary }: ReaderScreenProp
   useEffect(() => {
     stopReaderSpeech();
     setActiveBook(book);
+    if (initialNavigation) {
+      requestNavigation(initialNavigation);
+    }
     return () => {
       stopReaderSpeech();
       setActiveBook(null);
     };
-  }, [book, setActiveBook]);
+  }, [book, initialNavigation, requestNavigation, setActiveBook]);
 
   // Active reading time tracker with visibility & anti-double-tab lease lock (L4a)
   useEffect(() => {

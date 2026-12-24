@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
-import type { Book } from '@/types/book';
+import type { Book, NavigationTarget } from '@/types/book';
 import { getAllBooks, saveBook } from '@/lib/db';
 import { parseBookFile } from '@/lib/parsers/bookParser';
 import { goeyToast } from 'goey-toast';
@@ -11,6 +11,7 @@ import ReaderScreen from '@/components/reader/ReaderScreen';
 export default function Home() {
   const [books, setBooks] = useState<Book[]>([]);
   const [activeBook, setActiveBook] = useState<Book | null>(null);
+  const [initialNavigation, setInitialNavigation] = useState<NavigationTarget | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   // Load books from IndexedDB
@@ -82,13 +83,26 @@ export default function Home() {
     return (
       <ReaderScreen
         book={activeBook}
+        initialNavigation={initialNavigation}
         onBackToLibrary={() => {
           setActiveBook(null);
+          setInitialNavigation(null);
           refreshBooks();
         }}
       />
     );
   }
+
+  return (
+    <Bookshelf
+      books={books}
+      onOpenBook={(book, target) => {
+        setInitialNavigation(target ?? null);
+        setActiveBook(book);
+      }}
+      onRefreshBooks={refreshBooks}
+    />
+  );
 
   return (
     <Bookshelf
