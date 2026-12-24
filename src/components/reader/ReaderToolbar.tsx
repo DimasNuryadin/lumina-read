@@ -30,6 +30,7 @@ import {
   bookmarkToNavigationTarget,
   findBookmarkAtCurrentLocation,
 } from '@/lib/reader/navigation';
+import { positionEntryToNavigationTarget } from '@/lib/reader/positionHistory';
 import { goeyToast } from 'goey-toast';
 import {
   ArrowLeft,
@@ -56,6 +57,7 @@ import {
   ChevronDown,
   Undo2,
   AlertCircle,
+  History,
 } from 'lucide-react';
 
 interface ReaderToolbarProps {
@@ -103,6 +105,7 @@ export default function ReaderToolbar({
     manualCropInsets,
     setManualCropInsets,
     resetPdfCrop,
+    positionHistory,
     isSidebarOpen,
     setSidebarOpen,
     activeSidebarTab,
@@ -600,9 +603,62 @@ export default function ReaderToolbar({
                 </div>
               )}
 
-              {/* TAB 2: Bookmarks */}
+              {/* TAB 2: Bookmarks & 5-Position History */}
               {activeSidebarTab === 'bookmarks' && (
-                <div className="space-y-2">
+                <div className="space-y-4">
+                  {/* Riwayat 5 Posisi Terakhir */}
+                  <div className="space-y-2 pb-3 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
+                    <div className="flex items-center justify-between">
+                      <span
+                        className="text-xs font-bold tracking-wider uppercase flex items-center gap-1.5"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        <History className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+                        Riwayat 5 Posisi Terakhir
+                      </span>
+                      <span className="text-[11px] font-mono" style={{ color: 'var(--text-muted)' }}>
+                        {positionHistory.length}/5
+                      </span>
+                    </div>
+                    {positionHistory.length > 0 ? (
+                      <div className="space-y-1.5">
+                        {positionHistory.map((entry) => {
+                          const target = positionEntryToNavigationTarget(book.format, entry);
+                          return (
+                            <button
+                              key={entry.id}
+                              type="button"
+                              disabled={!target}
+                              onClick={() => {
+                                if (!target) return;
+                                requestNavigation(target);
+                                setSidebarOpen(false);
+                              }}
+                              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left text-xs transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer disabled:opacity-50"
+                              style={{
+                                backgroundColor: 'var(--bg-subtle)',
+                                borderColor: 'var(--border-color)',
+                              }}
+                            >
+                              <span className="font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
+                                {entry.label}
+                              </span>
+                              <span className="text-[11px] font-mono shrink-0" style={{ color: 'var(--accent)' }}>
+                                {entry.progress}%
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                        Posisi sebelumnya otomatis tercatat di sini saat Anda melompat halaman atau bab.
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Daftar Bookmark */}
+                  <div className="space-y-2">
                   {bookmarks.length > 0 ? (
                     bookmarks.map((bm) => {
                       const target = bookmarkToNavigationTarget(book.format, bm.location);
@@ -679,6 +735,7 @@ export default function ReaderToolbar({
                       <p className="text-xs">Klik tombol bookmark di bilah atas untuk menandai halaman.</p>
                     </div>
                   )}
+                  </div>
                 </div>
               )}
 

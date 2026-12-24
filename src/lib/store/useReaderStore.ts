@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { updateBookPreferences } from '@/lib/db';
+import { updateBookPositionHistory, updateBookPreferences } from '@/lib/db';
+import { pushPositionHistory } from '@/lib/reader/positionHistory';
 import type {
   ReaderSettings,
   ReaderTheme,
@@ -15,6 +16,7 @@ import type {
   PdfFitMode,
   PdfCropMode,
   CropInsets,
+  ReadingPositionEntry,
 } from '@/types/book';
 
 export const DEFAULT_CROP_INSETS: CropInsets = {
@@ -56,8 +58,10 @@ interface ReaderStoreState {
   pdfFitMode: PdfFitMode;
   pdfCropMode: PdfCropMode;
   manualCropInsets: CropInsets;
+  positionHistory: ReadingPositionEntry[];
 
   setActiveBook: (book: Book | null) => void;
+  recordPositionHistory: (entry?: Partial<Omit<ReadingPositionEntry, 'id' | 'timestamp'>>) => void;
   setReadingMode: (mode: ReadingMode) => void;
   setPdfFitMode: (mode: PdfFitMode) => void;
   setPdfCropMode: (mode: PdfCropMode) => void;
@@ -163,6 +167,7 @@ export const useReaderStore = create<ReaderStoreState>()(
       pdfFitMode: 'fit-page',
       pdfCropMode: 'off',
       manualCropInsets: DEFAULT_CROP_INSETS,
+      positionHistory: [],
       isSidebarOpen: false,
       activeSidebarTab: 'toc',
       isControlsVisible: true,
@@ -192,6 +197,7 @@ export const useReaderStore = create<ReaderStoreState>()(
             pdfFitMode: prefs?.pdfFitMode ?? 'fit-page',
             pdfCropMode: prefs?.pdfCropMode ?? 'off',
             manualCropInsets: prefs?.manualCropInsets ?? DEFAULT_CROP_INSETS,
+            positionHistory: activeBook?.positionHistory ?? [],
             settings: {
               ...state.settings,
               twoPageSpread: resolvedMode === 'two-page',
@@ -257,12 +263,66 @@ export const useReaderStore = create<ReaderStoreState>()(
       setCurrentChapterTitle: (currentChapterTitle) => set({ currentChapterTitle }),
       setAnnotations: (annotations) => set({ annotations }),
       setIsCurrentPdfPageScanned: (isCurrentPdfPageScanned) => set({ isCurrentPdfPageScanned }),
+      recordPositionHistory: (custom) =>
+        set((state) => {
+          if (!state.activeBook) return state;
+          const isPdf = state.activeBook.format === 'pdf';
+          const location =
+            custom?.location ?? (isPdf ? state.currentPage : state.currentCfi);
+          if (location === null || location === undefined || location === '') {
+            return state;
+          }
+          const progress =
+            custom?.progress ??
+            (isPdf
+              ? state.totalPages > 0
+                ? (state.currentPage / state.totalPages) * 100
+                : 0
+              : state.activeBook.readingProgress || 0);
+          const label =
+            custom?.label ??
+            (isPdf
+              ? `Halaman ${location}`
+              : state.currentChapterTitle || 'Posisi Baca');
+
+          const nextHistory = pushPositionHistory(state.positionHistory, {
+            location,
+            label,
+            progress,
+          });
+          updateBookPositionHistory(state.activeBook.id, nextHistory).catch(() => {});
+          return { positionHistory: nextHistory };
+        }),
       requestNavigation: (target) =>
-        set({
-          navigationRequest: {
-            id: Date.now() + Math.random(),
-            target,
-          },
+        set((state) => {
+          let nextHistory = state.positionHistory;
+          if (state.activeBook) {
+            const isPdf = state.activeBook.format === 'pdf';
+            const currLoc = isPdf ? state.currentPage : state.currentCfi;
+            if (currLoc !== null && currLoc !== undefined && currLoc !== '') {
+              const progress = isPdf
+                ? state.totalPages > 0
+                  ? (state.currentPage / state.totalPages) * 100
+                  : 0
+                : state.activeBook.readingProgress || 0;
+              const label = isPdf
+                ? `Halaman ${currLoc}`
+                : state.currentChapterTitle || 'Posisi Baca';
+              nextHistory = pushPositionHistory(state.positionHistory, {
+                location: currLoc,
+                label,
+                progress,
+              });
+              updateBookPositionHistory(state.activeBook.id, nextHistory).catch(() => {});
+            }
+          }
+          return {
+            positionHistory: nextHistory,
+            navigationRequest: {
+              id: Date.now() + Math.random(),
+              target,
+            },
+          };
         }),
       clearNavigationRequest: (requestId) =>
         set((state) => {

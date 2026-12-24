@@ -15,7 +15,8 @@ Dokumen ini melacak seluruh progres pengembangan LuminaRead dari **P1** hingga *
 | **P5** | Ekspor `.zip` berversi + biner utuh, validasi & cek kapasitas, deteksi duplikat SHA-256, restore transaksional | **Lulus** | `archive.test.ts` (3/3), verifikasi browser P5 (DB kosong offline, arsip rusak, anti-duplikat), ter-merge ke `main` |
 | **P4b** | Mobile-first (`320–430px`), buku fisik (ketebalan dinamis, lipatan mengikuti jari, `page-turn.mp3`, adaptive perf), 4 mode baca PDF & EPUB | **Lulus (Simulasi Desktop & Mobile)** | `bookPhysics.test.ts` (4/4), MP3 `4,076` B, verifikasi `320×640` & `390×844` + 4 mode PDF & EPUB; perangkat HP fisik belum diuji |
 | **Uji Gabungan A** | End-to-end EPUB + PDF (P1–P5 + P4b) offline & pulihkan di profil uji kosong | **Lulus** | Ekspor `.zip` (`33,836` B, 9 buku, 8 bookmark, 7 catatan), hapus DB, pulihkan offline, verifikasi isi & lokasi |
-| **L1 (L1a–L1c)** | Riwayat 5 posisi, indikator kapasitas & peringatan, folder/koleksi/tempat sampah/pulihkan | **Belum dimulai** | — |
+| **L1a** | Simpan otomatis & riwayat lima posisi terakhir per buku | **Perlu diuji (Browser)** | `positionHistory.test.ts` (2/2), `tsc`, `next build`, `eslint` lulus; uji browser L1a terhambat `RESOURCE_EXHAUSTED (429)` pada subagent browser |
+| **L1b–L1c** | Indikator kapasitas & peringatan, folder/koleksi/tempat sampah/pulihkan | **Belum dimulai** | — |
 | **L2 (L2a)** | Feedback Center (bug/fitur/rating/voting via templat GitHub Issues tanpa lampiran otomatis isi buku/identitas) | **Belum dimulai** | — |
 | **L3 (L3a–L3c)** | Study Mode (menu seleksi terpadu: kamus, terjemahan, bagikan, TTS/Baca Nyaring, pintasan keyboard, aksesibilitas, PDF reflow) | **Belum dimulai** | — |
 | **L4 (L4a–L4b)** | Statistik membaca aktif (anti-double tab), estimasi sisa waktu, target harian, streak, backup & reset | **Belum dimulai** | — |
@@ -34,3 +35,4 @@ Dokumen ini melacak seluruh progres pengembangan LuminaRead dari **P1** hingga *
 |---|---|---|---|---|
 | 2026-12-24 (`main` pasca-P5) | P1–P5 | Lulus | `npm test` (23/23), `tsc --noEmit`, `next build`, verifikasi browser P1–P5 | Memulai P4b pada branch `feat/p4b-realistic-book-mobile` |
 | 2026-12-24 (`feat/p4b-realistic-book-mobile`) | P4b & Uji Gabungan A | Lulus (Simulasi) | `npm test` (27/27), `tsc --noEmit`, `next build`, `eslint` (0 error), verifikasi browser `320×640` & `390×844`, Uji Gabungan A offline | Perangkat HP fisik belum terhubung; siap lanjut ke **L1 (L1a)** setelah persetujuan |
+| 2026-12-24 (`feat/l1a-position-history`) | L1a | Perlu diuji (Browser) | `npm test` (29/29), `tsc --noEmit`, `next build`, `eslint` (0 error) | Uji browser L1a belum selesai karena kuota subagent browser (`429`); perlu verifikasi manual/ulang |

@@ -120,6 +120,7 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
     setIsCurrentPdfPageScanned,
     navigationRequest,
     clearNavigationRequest,
+    recordPositionHistory,
     readingMode,
     pdfFitMode,
     setPdfFitMode,
@@ -814,9 +815,12 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
     return () => cancelAnimationFrame(frameId);
   }, [navigationRequest, clearNavigationRequest, totalPages, currentPage, goToPage]);
 
-  // Jump to specific page handler — silent jump
+  // Jump to specific page handler — silent jump + record origin in position history
   const handleExecuteJump = (targetPageNum: number) => {
     const validTarget = Math.max(1, Math.min(totalPages, targetPageNum));
+    if (validTarget !== currentPage) {
+      recordPositionHistory();
+    }
     const dir = validTarget >= currentPage ? 'next' : 'prev';
     goToPage(validTarget, dir, { silent: true });
     setIsJumpOpen(false);
