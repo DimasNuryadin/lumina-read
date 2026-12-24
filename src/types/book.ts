@@ -50,3 +50,12 @@ export interface TableOfContentsItem {
   href: string; // cfi or anchor
   subitems?: TableOfContentsItem[];
 }
+
+export type NavigationTarget =
+  | { format: 'pdf'; page: number }
+  | { format: 'epub'; target: string };
+
+export interface NavigationRequest {
+  id: number;
+  target: NavigationTarget;
+}

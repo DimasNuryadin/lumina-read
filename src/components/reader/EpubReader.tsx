@@ -3,9 +3,46 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import type { Book, TableOfContentsItem } from '@/types/book';
 import { updateBookProgress } from '@/lib/db';
+import { normalizeTocItems } from '@/lib/reader/navigation';
 import { useReaderStore } from '@/lib/store/useReaderStore';
 import { playPageTurnSound } from '@/lib/audio/soundEffects';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+
+interface EpubLocationEvent {
+  start?: {
+    cfi?: string;
+    href?: string;
+  };
+}
+
+interface EpubRendition {
+  display: (target?: string) => Promise<unknown>;
+  next: () => Promise<unknown>;
+  prev: () => Promise<unknown>;
+  spread: (mode: 'always' | 'none') => void;
+  destroy: () => void;
+  on: (event: 'relocated', cb: (location: EpubLocationEvent) => void) => void;
+  themes: {
+    default: (styles: Record<string, Record<string, string>>) => void;
+  };
+}
+
+interface EpubBookInstance {
+  ready: Promise<unknown>;
+  locations: {
+    total: number;
+    generate: (chars: number) => Promise<unknown>;
+    percentageFromCfi: (cfi: string) => number;
+  };
+  loaded: {
+    navigation: Promise<{ toc?: Array<{ id?: string; label?: string; href?: string; subitems?: unknown[] }> }>;
+  };
+  renderTo: (
+    element: HTMLElement,
+    options: { width: string; height: string; spread: 'always' | 'none'; flow: string }
+  ) => EpubRendition;
+  destroy?: () => void;
+}
 
 interface EpubReaderProps {
   book: Book;
@@ -13,21 +50,67 @@ interface EpubReaderProps {
   onLocationChange?: (progressPercent: number, cfi: string) => void;
 }
 
+function findChapterLabelByHref(
+  items: TableOfContentsItem[],
+  href?: string
+): string | null {
+  if (!href) return null;
+  const cleanHref = href.split('#')[0];
+  for (const item of items) {
+    const itemBase = item.href.split('#')[0];
+    if (item.href === href || itemBase === cleanHref || cleanHref.endsWith(itemBase)) {
+      return item.label;
+    }
+    if (item.subitems?.length) {
+      const nested = findChapterLabelByHref(item.subitems, href);
+      if (nested) return nested;
+    }
+  }
+  return null;
+}
+
 export default function EpubReader({ book, onTocLoaded, onLocationChange }: EpubReaderProps) {
   const viewerRef = useRef<HTMLDivElement>(null);
-  const bookInstanceRef = useRef<any>(null);
-  const renditionRef = useRef<any>(null);
+  const bookInstanceRef = useRef<EpubBookInstance | null>(null);
+  const renditionRef = useRef<EpubRendition | null>(null);
+
+  const onTocLoadedRef = useRef(onTocLoaded);
+  const onLocationChangeRef = useRef(onLocationChange);
+  const tocItemsRef = useRef<TableOfContentsItem[]>([]);
+  const locationsReadyRef = useRef<boolean>(false);
+  const latestCfiRef = useRef<string | null>(
+    typeof book.currentLocation === 'string' && book.currentLocation.length > 0
+      ? book.currentLocation
+      : null
+  );
+  const latestProgressRef = useRef<number>(book.readingProgress || 0);
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [currentProgress, setCurrentProgress] = useState<number>(book.readingProgress || 0);
 
-  const { settings, setCurrentCfi, isControlsVisible } = useReaderStore();
+  const {
+    settings,
+    setCurrentCfi,
+    setCurrentChapterTitle,
+    navigationRequest,
+    clearNavigationRequest,
+    isControlsVisible,
+  } = useReaderStore();
+
+  const initialTwoPageSpreadRef = useRef<boolean>(settings.twoPageSpread);
+
+  useEffect(() => {
+    onTocLoadedRef.current = onTocLoaded;
+  }, [onTocLoaded]);
+
+  useEffect(() => {
+    onLocationChangeRef.current = onLocationChange;
+  }, [onLocationChange]);
 
   // Apply Theme & Font Styles with WCAG AAA Contrast
   const applyStyles = useCallback(() => {
-    if (!renditionRef.current) return;
-
     const rendition = renditionRef.current;
+    if (!rendition) return;
 
     let bgColor = '#FAF9F6';
     let textColor = '#1C1917';
@@ -70,74 +153,102 @@ export default function EpubReader({ book, onTocLoaded, onLocationChange }: Epub
         color: settings.theme === 'dark' ? '#FBBF24 !important' : '#B45309 !important',
       },
     });
-  }, [settings]);
+  }, [settings.theme, settings.fontFamily, settings.fontSize, settings.lineHeight]);
 
-  // Initialize EPUB
+  const applyStylesRef = useRef(applyStyles);
+  useEffect(() => {
+    applyStylesRef.current = applyStyles;
+  }, [applyStyles]);
+
+  // Initialize EPUB only when book identity/data changes (never on theme/font/settings changes)
   useEffect(() => {
     let isMounted = true;
-    setIsLoading(true);
+    locationsReadyRef.current = false;
+    latestCfiRef.current =
+      typeof book.currentLocation === 'string' && book.currentLocation.length > 0
+        ? book.currentLocation
+        : null;
+    latestProgressRef.current = book.readingProgress || 0;
 
     async function initEpub() {
+      setIsLoading(true);
       try {
         const ePub = (await import('epubjs')).default;
         const arrayBuffer = await book.fileData.arrayBuffer();
         if (!isMounted) return;
 
-        const epubBook = ePub(arrayBuffer);
+        const epubBook = ePub(arrayBuffer) as unknown as EpubBookInstance;
         bookInstanceRef.current = epubBook;
 
-        epubBook.ready.then(() => {
-          return epubBook.locations.generate(1024);
-        });
+        epubBook.ready
+          .then(() => epubBook.locations.generate(1024))
+          .then(() => {
+            if (!isMounted) return;
+            locationsReadyRef.current = true;
+            const cfi = latestCfiRef.current;
+            if (cfi && epubBook.locations.total > 0) {
+              const computed = Math.round(epubBook.locations.percentageFromCfi(cfi) * 100);
+              latestProgressRef.current = computed;
+              setCurrentProgress(computed);
+              onLocationChangeRef.current?.(computed, cfi);
+              updateBookProgress(book.id, computed, cfi);
+            }
+          })
+          .catch((err) => {
+            console.debug('EPUB locations generation skipped:', err);
+          });
 
-        epubBook.loaded.navigation.then((nav: any) => {
-          if (isMounted && onTocLoaded && nav.toc) {
-            const formattedToc: TableOfContentsItem[] = nav.toc.map((item: any) => ({
-              id: item.id || item.href,
-              label: item.label?.trim() || 'Bab Tanpa Judul',
-              href: item.href,
-            }));
-            onTocLoaded(formattedToc);
-          }
-        });
+        epubBook.loaded.navigation
+          .then((nav) => {
+            if (!isMounted) return;
+            const formattedToc = normalizeTocItems(nav?.toc ?? []);
+            tocItemsRef.current = formattedToc;
+            onTocLoadedRef.current?.(formattedToc);
+          })
+          .catch((err) => {
+            console.debug('EPUB TOC loading skipped:', err);
+          });
 
         if (viewerRef.current) {
           const rendition = epubBook.renderTo(viewerRef.current, {
             width: '100%',
             height: '100%',
-            spread: settings.twoPageSpread ? 'always' : 'none',
+            spread: initialTwoPageSpreadRef.current ? 'always' : 'none',
             flow: 'paginated',
           });
 
           renditionRef.current = rendition;
 
-          const startLocation =
-            typeof book.currentLocation === 'string' && book.currentLocation.length > 0
-              ? book.currentLocation
-              : undefined;
+          const startLocation = latestCfiRef.current ?? undefined;
 
-          rendition.display(startLocation).then(() => {
-            if (isMounted) {
-              setIsLoading(false);
-              applyStyles();
-            }
-          });
+          await rendition.display(startLocation);
+          if (isMounted) {
+            setIsLoading(false);
+            applyStylesRef.current();
+          }
 
-          rendition.on('relocated', (location: any) => {
+          rendition.on('relocated', (location) => {
             if (!isMounted) return;
-            const cfi = location.start.cfi;
+            const cfi = location?.start?.cfi;
+            if (!cfi) return;
+
+            latestCfiRef.current = cfi;
             setCurrentCfi(cfi);
 
-            let progress = 0;
-            if (epubBook.locations && (epubBook.locations as any).total > 0) {
+            const chapterLabel = findChapterLabelByHref(
+              tocItemsRef.current,
+              location?.start?.href
+            );
+            setCurrentChapterTitle(chapterLabel);
+
+            let progress = latestProgressRef.current;
+            if (locationsReadyRef.current && epubBook.locations.total > 0) {
               progress = Math.round(epubBook.locations.percentageFromCfi(cfi) * 100);
-            }
-            setCurrentProgress(progress);
-
-            if (onLocationChange) {
-              onLocationChange(progress, cfi);
+              latestProgressRef.current = progress;
+              setCurrentProgress(progress);
             }
 
+            onLocationChangeRef.current?.(progress, cfi);
             updateBookProgress(book.id, progress, cfi);
           });
         }
@@ -157,23 +268,49 @@ export default function EpubReader({ book, onTocLoaded, onLocationChange }: Epub
         } catch (e) {
           console.debug('Error destroying rendition:', e);
         }
+        renditionRef.current = null;
+      }
+      if (bookInstanceRef.current?.destroy) {
+        try {
+          bookInstanceRef.current.destroy();
+        } catch (e) {
+          console.debug('Error destroying epubBook:', e);
+        }
+        bookInstanceRef.current = null;
       }
     };
-  }, [book, onTocLoaded, onLocationChange, setCurrentCfi, applyStyles]);
+  }, [book.id, book.fileData, book.currentLocation, book.readingProgress, setCurrentCfi, setCurrentChapterTitle]);
 
+  // Re-apply visual styles without reloading EPUB
   useEffect(() => {
     applyStyles();
   }, [applyStyles]);
 
+  // Update spread mode without reloading EPUB
   useEffect(() => {
     if (renditionRef.current) {
       try {
         renditionRef.current.spread(settings.twoPageSpread ? 'always' : 'none');
+        applyStylesRef.current();
       } catch (e) {
         console.debug('Failed to update EPUB spread mode:', e);
       }
     }
   }, [settings.twoPageSpread]);
+
+  // Handle unified navigation requests (TOC, Bookmarks, and future Search)
+  useEffect(() => {
+    if (!navigationRequest || navigationRequest.target.format !== 'epub') return;
+    const rendition = renditionRef.current;
+    if (!rendition) return;
+
+    const target = navigationRequest.target.target;
+    clearNavigationRequest(navigationRequest.id);
+
+    rendition.display(target).catch((err) => {
+      console.error('Failed to navigate EPUB to target:', target, err);
+    });
+  }, [navigationRequest, clearNavigationRequest]);
 
   const handleNext = useCallback(() => {
     if (renditionRef.current) {

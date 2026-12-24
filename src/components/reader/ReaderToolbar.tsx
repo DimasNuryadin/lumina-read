@@ -4,6 +4,10 @@ import React, { useState, useEffect } from 'react';
 import type { Book, Bookmark, TableOfContentsItem } from '@/types/book';
 import { useReaderStore } from '@/lib/store/useReaderStore';
 import { addBookmark, getBookmarksByBookId, removeBookmark } from '@/lib/db';
+import {
+  bookmarkToNavigationTarget,
+  findBookmarkAtCurrentLocation,
+} from '@/lib/reader/navigation';
 import { goeyToast } from 'goey-toast';
 import {
   ArrowLeft,
@@ -45,13 +49,15 @@ export default function ReaderToolbar({
     setFontFamily,
     setPageTurnAnimation,
     setPdfDarkModeStyle,
-    toggleTwoPageSpread,
     setTwoPageSpread,
     toggleSoundEffects,
     toggleZenMode,
     isControlsVisible,
     setIsControlsVisible,
     currentPage,
+    currentCfi,
+    currentChapterTitle,
+    requestNavigation,
     isSidebarOpen,
     setSidebarOpen,
     activeSidebarTab,
@@ -59,7 +65,6 @@ export default function ReaderToolbar({
   } = useReaderStore();
 
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
-  const [isBookmarkedCurrent, setIsBookmarkedCurrent] = useState<boolean>(false);
 
   // Load Bookmarks for current book
   const refreshBookmarks = React.useCallback(async () => {
@@ -68,34 +73,59 @@ export default function ReaderToolbar({
   }, [book.id]);
 
   useEffect(() => {
-    refreshBookmarks();
-  }, [refreshBookmarks]);
+    let cancelled = false;
+    getBookmarksByBookId(book.id).then((list) => {
+      if (!cancelled) {
+        setBookmarks(list);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [book.id]);
 
-  // Check if current page is bookmarked
-  useEffect(() => {
-    const isSaved = bookmarks.some((b) => b.location === currentPage);
-    setIsBookmarkedCurrent(isSaved);
-  }, [bookmarks, currentPage]);
+  const currentBookmark = findBookmarkAtCurrentLocation(
+    book.format,
+    bookmarks,
+    currentPage,
+    currentCfi
+  );
+  const isBookmarkedCurrent = Boolean(currentBookmark);
 
   // Handle Add / Remove Bookmark
   const handleToggleBookmark = async () => {
-    const existing = bookmarks.find((b) => b.location === currentPage);
-    if (existing) {
-      await removeBookmark(existing.id);
+    if (currentBookmark) {
+      await removeBookmark(currentBookmark.id);
       goeyToast.info('Bookmark Dihapus', {
-        description: `Tanda halaman ${currentPage} telah dihapus.`,
+        description:
+          book.format === 'pdf'
+            ? `Tanda halaman ${currentPage} telah dihapus.`
+            : `Penanda "${currentBookmark.title}" telah dihapus.`,
       });
     } else {
+      if (book.format === 'epub' && !currentCfi) {
+        goeyToast.info('Lokasi belum siap', {
+          description: 'Tunggu sebentar hingga halaman EPUB selesai dimuat.',
+        });
+        return;
+      }
+
+      const location = book.format === 'pdf' ? currentPage : (currentCfi as string);
+      const title =
+        book.format === 'pdf'
+          ? `Halaman ${currentPage}`
+          : currentChapterTitle || 'Penanda EPUB';
+
       const newBookmark: Bookmark = {
         id: 'bm-' + Date.now(),
         bookId: book.id,
-        location: currentPage,
-        title: `Halaman ${currentPage}`,
+        location,
+        title,
         createdAt: Date.now(),
       };
       await addBookmark(newBookmark);
       goeyToast.success('Bookmark Ditambahkan!', {
-        description: `Halaman ${currentPage} tersimpan di penanda buku.`,
+        description: `${title} tersimpan di penanda buku.`,
         showProgress: true,
       });
     }
@@ -320,19 +350,38 @@ export default function ReaderToolbar({
               {activeSidebarTab === 'toc' && (
                 <div className="space-y-1">
                   {toc.length > 0 ? (
-                    toc.map((item, idx) => (
-                      <button
-                        key={idx}
-                        onClick={() => {
-                          if (onSelectTocItem) onSelectTocItem(item.href);
-                          setSidebarOpen(false);
-                        }}
-                        className="w-full text-left px-3.5 py-3 rounded-xl hover:bg-black/5 dark:hover:bg-white/5 text-sm font-medium transition-colors line-clamp-2"
-                        style={{ color: 'var(--text-primary)' }}
-                      >
-                        {item.label}
-                      </button>
-                    ))
+                    (() => {
+                      const renderTocItems = (
+                        items: TableOfContentsItem[],
+                        depth = 0
+                      ): React.ReactNode =>
+                        items.map((item) => (
+                          <React.Fragment key={item.id || item.href}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (onSelectTocItem) {
+                                  onSelectTocItem(item.href);
+                                } else if (book.format === 'epub') {
+                                  requestNavigation({ format: 'epub', target: item.href });
+                                }
+                                setSidebarOpen(false);
+                              }}
+                              className="w-full text-left py-2.5 pr-3.5 rounded-xl hover:bg-black/5 dark:hover:bg-white/5 text-sm font-medium transition-colors line-clamp-2 cursor-pointer"
+                              style={{
+                                color: 'var(--text-primary)',
+                                paddingLeft: `${14 + depth * 16}px`,
+                              }}
+                            >
+                              {item.label}
+                            </button>
+                            {item.subitems && item.subitems.length > 0
+                              ? renderTocItems(item.subitems, depth + 1)
+                              : null}
+                          </React.Fragment>
+                        ));
+                      return renderTocItems(toc);
+                    })()
                   ) : (
                     <div className="text-center py-16 text-sm font-medium" style={{ color: 'var(--text-muted)' }}>
                       Daftar isi tidak tersedia pada dokumen ini.
@@ -345,39 +394,72 @@ export default function ReaderToolbar({
               {activeSidebarTab === 'bookmarks' && (
                 <div className="space-y-2">
                   {bookmarks.length > 0 ? (
-                    bookmarks.map((bm) => (
-                      <div
-                        key={bm.id}
-                        className="flex items-center justify-between p-3.5 rounded-xl border transition-colors"
-                        style={{
-                          backgroundColor: 'var(--bg-subtle)',
-                          borderColor: 'var(--border-color)',
-                        }}
-                      >
-                        <div>
-                          <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
-                            {bm.title}
-                          </p>
-                          <p className="text-xs font-medium mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                            {new Date(bm.createdAt).toLocaleDateString('id-ID', {
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric',
-                            })}
-                          </p>
-                        </div>
-                        <button
-                          onClick={async () => {
-                            await removeBookmark(bm.id);
-                            refreshBookmarks();
+                    bookmarks.map((bm) => {
+                      const target = bookmarkToNavigationTarget(book.format, bm.location);
+                      const isRecoverable = target !== null;
+
+                      return (
+                        <div
+                          key={bm.id}
+                          className="flex items-center justify-between gap-2 p-1.5 rounded-xl border transition-colors"
+                          style={{
+                            backgroundColor: 'var(--bg-subtle)',
+                            borderColor: 'var(--border-color)',
                           }}
-                          className="p-2 rounded-lg hover:bg-red-500/10 text-red-600 transition-colors"
-                          title="Hapus bookmark"
                         >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    ))
+                          <button
+                            type="button"
+                            disabled={!isRecoverable}
+                            onClick={() => {
+                              if (!target) return;
+                              requestNavigation(target);
+                              setSidebarOpen(false);
+                            }}
+                            aria-label={
+                              isRecoverable
+                                ? `Buka bookmark ${bm.title}`
+                                : `Bookmark ${bm.title} (lokasi tidak dapat dipulihkan)`
+                            }
+                            className={`flex-1 min-w-0 text-left px-2.5 py-2 rounded-lg transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                              isRecoverable
+                                ? 'hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer active:scale-[0.99]'
+                                : 'opacity-65 cursor-not-allowed'
+                            }`}
+                          >
+                            <p className="text-sm font-bold truncate" style={{ color: 'var(--text-primary)' }}>
+                              {bm.title}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                              <span className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+                                {new Date(bm.createdAt).toLocaleDateString('id-ID', {
+                                  day: 'numeric',
+                                  month: 'short',
+                                  year: 'numeric',
+                                })}
+                              </span>
+                              {!isRecoverable && (
+                                <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                                  Lokasi tidak dapat dipulihkan
+                                </span>
+                              )}
+                            </div>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await removeBookmark(bm.id);
+                              refreshBookmarks();
+                            }}
+                            className="p-2 rounded-lg hover:bg-red-500/10 text-red-600 transition-colors shrink-0 cursor-pointer"
+                            title="Hapus bookmark"
+                            aria-label={`Hapus bookmark ${bm.title}`}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      );
+                    })
                   ) : (
                     <div className="text-center py-16 text-sm space-y-2" style={{ color: 'var(--text-muted)' }}>
                       <BookmarkIcon className="w-8 h-8 mx-auto opacity-40" />
