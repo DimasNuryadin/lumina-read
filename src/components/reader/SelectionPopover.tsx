@@ -13,6 +13,7 @@ import {
   type TranslationResult,
 } from '@/lib/reader/studyActions';
 import { readerSpeech, type SpeechStatus } from '@/lib/reader/speech';
+import QuoteCardModal from '@/components/library/QuoteCardModal';
 import {
   Copy,
   MessageSquarePlus,
@@ -82,6 +83,7 @@ export default function SelectionPopover({
 
   // Share state
   const [includeAttribution, setIncludeAttribution] = useState<boolean>(true);
+  const [isQuoteCardOpen, setIsQuoteCardOpen] = useState<boolean>(false);
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -648,7 +650,15 @@ export default function SelectionPopover({
           >
             {sharePreviewText}
           </pre>
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setIsQuoteCardOpen(true)}
+              className="px-3 py-1.5 rounded-lg border font-semibold cursor-pointer"
+              style={{ borderColor: 'var(--border-color)' }}
+            >
+              Kartu Kutipan
+            </button>
             <button
               type="button"
               onClick={handleCopyShareSnippet}
@@ -763,6 +773,22 @@ export default function SelectionPopover({
           </div>
         </div>
       )}
+
+      <QuoteCardModal
+        isOpen={isQuoteCardOpen}
+        cardInput={
+          isQuoteCardOpen
+            ? {
+                quote,
+                note: noteText.trim() || undefined,
+                bookTitle: includeAttribution ? bookTitle : undefined,
+                author: includeAttribution ? author : undefined,
+                sourceLabel: includeAttribution ? locationLabel : undefined,
+              }
+            : null
+        }
+        onClose={() => setIsQuoteCardOpen(false)}
+      />
     </div>
   );
 }
