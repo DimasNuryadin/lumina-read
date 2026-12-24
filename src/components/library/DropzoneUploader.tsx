@@ -3,7 +3,12 @@
 import React, { useState, useRef } from 'react';
 import { UploadCloud, FolderOpen, FileText } from 'lucide-react';
 import { parseBookFile } from '@/lib/parsers/bookParser';
-import { findBookByContentHash, saveBook } from '@/lib/db';
+import { findBookByContentHash, saveBook, StorageFullError } from '@/lib/db';
+import {
+  STORAGE_FULL_GUIDANCE,
+  hasSpaceForFile,
+  isQuotaExceededError,
+} from '@/lib/backup/storageQuota';
 import { goeyToast } from 'goey-toast';
 import type { Book } from '@/types/book';
 
@@ -37,6 +42,13 @@ export default function DropzoneUploader({ onBookAdded, compact = false }: Dropz
 
       try {
         setStatusMessage(`Memproses ${file.name}...`);
+        const spaceCheck = await hasSpaceForFile(file.size);
+        if (!spaceCheck.ok) {
+          goeyToast.error('Penyimpanan Penuh', {
+            description: STORAGE_FULL_GUIDANCE,
+          });
+          continue;
+        }
         const parsedBook = await parseBookFile(file);
         const duplicate = parsedBook.contentHash
           ? await findBookByContentHash(parsedBook.contentHash)
@@ -55,6 +67,12 @@ export default function DropzoneUploader({ onBookAdded, compact = false }: Dropz
         });
       } catch (err: unknown) {
         console.error('Gagal memproses file:', err);
+        if (err instanceof StorageFullError || isQuotaExceededError(err)) {
+          goeyToast.error('Penyimpanan Penuh', {
+            description: STORAGE_FULL_GUIDANCE,
+          });
+          continue;
+        }
         const msg = err instanceof Error ? err.message : 'Format tidak didukung';
         goeyToast.error('Gagal Memproses Berkas', {
           description: `"${file.name}": ${msg}`,

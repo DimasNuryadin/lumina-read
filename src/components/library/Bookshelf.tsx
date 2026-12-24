@@ -12,7 +12,16 @@ import {
   deleteBook,
   updateBookProgress,
   findBookByContentHash,
+  StorageFullError,
 } from '@/lib/db';
+import { formatBytes } from '@/lib/backup/hash';
+import {
+  STORAGE_FULL_GUIDANCE,
+  getStorageStatus,
+  hasSpaceForFile,
+  isQuotaExceededError,
+  type StorageStatus,
+} from '@/lib/backup/storageQuota';
 import { useReaderStore } from '@/lib/store/useReaderStore';
 import { goeyToast } from 'goey-toast';
 import {
@@ -29,6 +38,8 @@ import {
   WifiOff,
   ArrowRight,
   Archive,
+  HardDrive,
+  AlertTriangle,
 } from 'lucide-react';
 
 interface BookshelfProps {
@@ -50,6 +61,17 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
   const [isOffline, setIsOffline] = useState<boolean>(false);
   const [isStandalone, setIsStandalone] = useState<boolean>(false);
   const [isBackupModalOpen, setIsBackupModalOpen] = useState<boolean>(false);
+  const [storageStatus, setStorageStatus] = useState<StorageStatus | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    getStorageStatus({ books }).then((status) => {
+      if (!cancelled) setStorageStatus(status);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [books]);
 
   const quickFileInputRef = useRef<HTMLInputElement>(null);
   const { settings, setTheme } = useReaderStore();
@@ -111,6 +133,13 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
       return;
     }
     try {
+      const spaceCheck = await hasSpaceForFile(file.size);
+      if (!spaceCheck.ok) {
+        goeyToast.error('Penyimpanan Penuh', {
+          description: STORAGE_FULL_GUIDANCE,
+        });
+        return;
+      }
       const parsed = await parseBookFile(file);
       const duplicate = parsed.contentHash
         ? await findBookByContentHash(parsed.contentHash)
@@ -130,6 +159,12 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
       });
     } catch (err) {
       console.error(err);
+      if (err instanceof StorageFullError || isQuotaExceededError(err)) {
+        goeyToast.error('Penyimpanan Penuh', {
+          description: STORAGE_FULL_GUIDANCE,
+        });
+        return;
+      }
       goeyToast.error('Gagal Membuka File', {
         description: 'Pastikan file PDF/EPUB tidak rusak atau terenkripsi.',
       });
@@ -406,6 +441,92 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
               </span>
             </div>
           </div>
+
+          {/* Local Storage Capacity Indicator & Low-Space Warning (L1b) */}
+          {storageStatus && (
+            <div
+              className="rounded-xl border p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              style={{
+                backgroundColor:
+                  storageStatus.level === 'critical'
+                    ? 'rgba(239, 68, 68, 0.08)'
+                    : storageStatus.level === 'warning'
+                    ? 'rgba(245, 158, 11, 0.08)'
+                    : 'var(--bg-surface)',
+                borderColor:
+                  storageStatus.level === 'critical'
+                    ? 'rgba(239, 68, 68, 0.35)'
+                    : storageStatus.level === 'warning'
+                    ? 'rgba(245, 158, 11, 0.35)'
+                    : 'var(--border-color)',
+              }}
+            >
+              <div className="flex-1 min-w-0 space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-bold flex items-center gap-1.5" style={{ color: 'var(--text-primary)' }}>
+                    {storageStatus.level === 'normal' ? (
+                      <HardDrive className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
+                    ) : (
+                      <AlertTriangle
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          storageStatus.level === 'critical' ? 'text-red-500' : 'text-amber-500'
+                        }`}
+                      />
+                    )}
+                    <span>
+                      {storageStatus.level === 'critical'
+                        ? 'Penyimpanan Hampir Penuh!'
+                        : storageStatus.level === 'warning'
+                        ? 'Ruang Penyimpanan Menipis'
+                        : 'Kapasitas Penyimpanan Lokal'}
+                    </span>
+                  </span>
+                  <span className="font-mono text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                    {storageStatus.quotaAvailable && storageStatus.quotaBytes !== null
+                      ? `${formatBytes(storageStatus.usedBytes)} / ${formatBytes(storageStatus.quotaBytes)} (${storageStatus.usagePercent}%)`
+                      : `Koleksi: ${formatBytes(storageStatus.libraryBytes)}`}
+                  </span>
+                </div>
+
+                {storageStatus.quotaAvailable && storageStatus.usagePercent !== null && (
+                  <div className="h-1.5 w-full rounded-full overflow-hidden" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+                    <div
+                      className="h-full rounded-full transition-all duration-300"
+                      style={{
+                        width: `${storageStatus.usagePercent}%`,
+                        backgroundColor:
+                          storageStatus.level === 'critical'
+                            ? '#EF4444'
+                            : storageStatus.level === 'warning'
+                            ? '#F59E0B'
+                            : 'var(--accent)',
+                      }}
+                    />
+                  </div>
+                )}
+
+                {storageStatus.level !== 'normal' && (
+                  <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                    {STORAGE_FULL_GUIDANCE}
+                  </p>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsBackupModalOpen(true)}
+                className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold shrink-0 hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--bg-subtle)',
+                  borderColor: 'var(--border-color)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <Archive className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+                <span>Backup & Pulihkan</span>
+              </button>
+            </div>
+          )}
 
           {/* Continue Reading Spotlight (only when a book is currently in progress) */}
           {latestReadingBook && (
