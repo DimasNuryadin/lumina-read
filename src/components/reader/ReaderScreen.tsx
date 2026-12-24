@@ -5,6 +5,13 @@ import dynamic from 'next/dynamic';
 import type { Book, TableOfContentsItem } from '@/types/book';
 import type { BookSearchRunner } from '@/lib/reader/search';
 import { stopReaderSpeech } from '@/lib/reader/speech';
+import { addActiveReadingSeconds } from '@/lib/db';
+import {
+  getLocalDateKey,
+  releaseReadingLease,
+  shouldCountReadingTick,
+  tryAcquireReadingLease,
+} from '@/lib/stats/readingTracker';
 import { useReaderStore } from '@/lib/store/useReaderStore';
 import ReaderToolbar from './ReaderToolbar';
 import confetti from 'canvas-confetti';
@@ -63,6 +70,67 @@ export default function ReaderScreen({ book, onBackToLibrary }: ReaderScreenProp
       setActiveBook(null);
     };
   }, [book, setActiveBook]);
+
+  // Active reading time tracker with visibility & anti-double-tab lease lock (L4a)
+  useEffect(() => {
+    const tabId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `tab-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+    let lastActivityAt = Date.now();
+    let pendingSeconds = 0;
+
+    const markActivity = () => {
+      lastActivityAt = Date.now();
+    };
+
+    const flushSeconds = () => {
+      if (pendingSeconds <= 0) return;
+      const toFlush = pendingSeconds;
+      pendingSeconds = 0;
+      addActiveReadingSeconds(book.id, getLocalDateKey(), toFlush).catch(() => {});
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') {
+        flushSeconds();
+        releaseReadingLease(tabId);
+      } else {
+        lastActivityAt = Date.now();
+      }
+    };
+
+    window.addEventListener('pointerdown', markActivity, { passive: true });
+    window.addEventListener('keydown', markActivity, { passive: true });
+    window.addEventListener('scroll', markActivity, { passive: true });
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    const intervalId = window.setInterval(() => {
+      const now = Date.now();
+      const isVisible = document.visibilityState === 'visible';
+      const hasLease = isVisible
+        ? tryAcquireReadingLease({ tabId, bookId: book.id, now })
+        : false;
+
+      if (shouldCountReadingTick({ isVisible, now, lastActivityAt, hasLease })) {
+        pendingSeconds += 1;
+        if (pendingSeconds >= 5) {
+          flushSeconds();
+        }
+      }
+    }, 1000);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('pointerdown', markActivity);
+      window.removeEventListener('keydown', markActivity);
+      window.removeEventListener('scroll', markActivity);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      flushSeconds();
+      releaseReadingLease(tabId);
+    };
+  }, [book.id]);
 
   // Prevent double scrollbars by locking document and body overflow
   useEffect(() => {

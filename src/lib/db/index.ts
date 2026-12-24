@@ -12,6 +12,8 @@ import type {
   Collection,
   CollectionKind,
   ReadingPositionEntry,
+  ReadingStatRecord,
+  BookStatsSummary,
 } from '@/types/book';
 
 export class StorageFullError extends Error {
@@ -26,6 +28,7 @@ export class LuminaDatabase extends Dexie {
   bookmarks!: Table<Bookmark, string>;
   annotations!: Table<Annotation, string>;
   collections!: Table<Collection, string>;
+  readingStats!: Table<ReadingStatRecord, string>;
 
   constructor() {
     super('LuminaReadDB');
@@ -43,6 +46,13 @@ export class LuminaDatabase extends Dexie {
       bookmarks: 'id, bookId, location, createdAt',
       annotations: 'id, bookId, color, pageNumber, cfiRange, createdAt, updatedAt',
       collections: 'id, name, kind, createdAt, updatedAt',
+    });
+    this.version(4).stores({
+      books: 'id, title, author, format, readingProgress, lastReadAt, createdAt, deletedAt',
+      bookmarks: 'id, bookId, location, createdAt',
+      annotations: 'id, bookId, color, pageNumber, cfiRange, createdAt, updatedAt',
+      collections: 'id, name, kind, createdAt, updatedAt',
+      readingStats: 'id, bookId, dateKey, updatedAt',
     });
   }
 }
@@ -268,4 +278,104 @@ export async function updateAnnotation(
 
 export async function removeAnnotation(id: string): Promise<void> {
   await db.annotations.delete(id);
+}
+
+export async function addActiveReadingSeconds(
+  bookId: string,
+  dateKey: string,
+  deltaSeconds: number
+): Promise<void> {
+  const safeDelta = Math.max(0, Math.floor(deltaSeconds));
+  if (!bookId || !dateKey || safeDelta <= 0) return;
+
+  const id = `${bookId}::${dateKey}`;
+  try {
+    await db.transaction('rw', db.readingStats, async () => {
+      const existing = await db.readingStats.get(id);
+      if (existing) {
+        await db.readingStats.put({
+          ...existing,
+          activeSeconds: existing.activeSeconds + safeDelta,
+          updatedAt: Date.now(),
+        });
+      } else {
+        await db.readingStats.put({
+          id,
+          bookId,
+          dateKey,
+          activeSeconds: safeDelta,
+          updatedAt: Date.now(),
+        });
+      }
+    });
+  } catch (error) {
+    if (isQuotaExceededError(error)) {
+      console.warn('Skipped reading stats update because storage quota is full:', error);
+      return;
+    }
+    throw error;
+  }
+}
+
+export async function getBookStatsSummary(bookId: string): Promise<BookStatsSummary | null> {
+  const book = await db.books.get(bookId);
+  if (!book) return null;
+
+  const [statRows, annotations, bookmarks] = await Promise.all([
+    db.readingStats.where('bookId').equals(bookId).toArray(),
+    db.annotations.where('bookId').equals(bookId).toArray(),
+    db.bookmarks.where('bookId').equals(bookId).toArray(),
+  ]);
+
+  const activeSeconds = statRows.reduce((sum, r) => sum + (r.activeSeconds || 0), 0);
+  const noteCount = annotations.filter((a) => Boolean(a.note?.trim())).length;
+
+  return {
+    bookId,
+    activeSeconds,
+    readingProgress: book.readingProgress || 0,
+    highlightCount: annotations.length,
+    noteCount,
+    bookmarkCount: bookmarks.length,
+  };
+}
+
+export async function getAllBookStatsMap(): Promise<Record<string, BookStatsSummary>> {
+  const [books, statRows, annotations, bookmarks] = await Promise.all([
+    db.books.toArray(),
+    db.readingStats.toArray(),
+    db.annotations.toArray(),
+    db.bookmarks.toArray(),
+  ]);
+
+  const map: Record<string, BookStatsSummary> = {};
+  for (const b of books) {
+    if (b.deletedAt) continue;
+    map[b.id] = {
+      bookId: b.id,
+      activeSeconds: 0,
+      readingProgress: b.readingProgress || 0,
+      highlightCount: 0,
+      noteCount: 0,
+      bookmarkCount: 0,
+    };
+  }
+
+  for (const row of statRows) {
+    const entry = map[row.bookId];
+    if (entry) entry.activeSeconds += row.activeSeconds || 0;
+  }
+  for (const ann of annotations) {
+    const entry = map[ann.bookId];
+    if (entry) {
+      entry.highlightCount += 1;
+      if (ann.note?.trim()) entry.noteCount += 1;
+    }
+  }
+  for (const bm of bookmarks) {
+    const entry = map[bm.bookId];
+    if (entry) entry.bookmarkCount += 1;
+  }
+
+  return map;
 }
