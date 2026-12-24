@@ -9,6 +9,7 @@ import FeedbackModal from './FeedbackModal';
 import ReadingStatsModal from './ReadingStatsModal';
 import KnowledgeLibraryModal from './KnowledgeLibraryModal';
 import GoogleDriveSyncModal from './GoogleDriveSyncModal';
+import AiSettingsModal from '@/components/reader/AiSettingsModal';
 import { createDemoBook } from '@/lib/demo/sampleBook';
 import { parseBookFile } from '@/lib/parsers/bookParser';
 import {
@@ -58,6 +59,7 @@ import {
   MessageSquare,
   BarChart3,
   Cloud,
+  Bot,
 } from 'lucide-react';
 
 interface BookshelfProps {
@@ -83,6 +85,7 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
   const [isStatsModalOpen, setIsStatsModalOpen] = useState<boolean>(false);
   const [isKnowledgeModalOpen, setIsKnowledgeModalOpen] = useState<boolean>(false);
   const [isDriveSyncModalOpen, setIsDriveSyncModalOpen] = useState<boolean>(false);
+  const [isAiSettingsOpen, setIsAiSettingsOpen] = useState<boolean>(false);
   const [storageStatus, setStorageStatus] = useState<StorageStatus | null>(null);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [trashedBooks, setTrashedBooks] = useState<Book[]>([]);
@@ -445,6 +448,22 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
             >
               <MessageSquare className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
               <span className="hidden md:inline">Masukan</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsAiSettingsOpen(true)}
+              title="Pengaturan Asisten AI (Opsional)"
+              aria-label="Pengaturan Asisten AI"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all active:scale-95 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--bg-subtle)',
+                borderColor: 'var(--border-color)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <Bot className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+              <span className="hidden lg:inline">AI</span>
             </button>
 
             <button
@@ -1093,6 +1112,11 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
           refreshLibraryMeta();
           onRefreshBooks();
         }}
+      />
+
+      <AiSettingsModal
+        isOpen={isAiSettingsOpen}
+        onClose={() => setIsAiSettingsOpen(false)}
       />
 
       {/* Explicit Confirmation Dialog for Permanent Deletion */}
