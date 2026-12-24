@@ -120,8 +120,8 @@ export function getDueFlashcards(
 }
 
 export function flashcardToNavigationTarget(card: Flashcard): NavigationTarget | null {
-  if (card.format === 'pdf' && typeof card.pageNumber === 'number') {
-    return { format: 'pdf', page: card.pageNumber };
+  if ((card.format === 'pdf' || card.format === 'txt') && typeof card.pageNumber === 'number') {
+    return { format: card.format, page: card.pageNumber };
   }
   if (card.format === 'epub' && card.cfiRange) {
     return { format: 'epub', target: card.cfiRange };

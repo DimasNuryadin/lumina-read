@@ -71,7 +71,7 @@ interface BeforeInstallPromptEvent extends Event {
 
 export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: BookshelfProps) {
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [selectedFilter, setSelectedFilter] = useState<'all' | 'pdf' | 'epub' | 'reading' | 'completed'>('all');
+  const [selectedFilter, setSelectedFilter] = useState<'all' | 'pdf' | 'epub' | 'txt' | 'reading' | 'completed'>('all');
   const [sortBy, setSortBy] = useState<'lastRead' | 'title' | 'progress'>('lastRead');
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isOffline, setIsOffline] = useState<boolean>(false);
@@ -165,9 +165,9 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
     if (!files || files.length === 0) return;
     const file = files[0];
     const ext = file.name.split('.').pop()?.toLowerCase();
-    if (ext !== 'pdf' && ext !== 'epub') {
+    if (ext !== 'pdf' && ext !== 'epub' && ext !== 'txt') {
       goeyToast.error('Format Tidak Didukung', {
-        description: 'Pilih file PDF atau EPUB dari perangkat Anda.',
+        description: 'Pilih file PDF, EPUB, atau TXT dari perangkat Anda.',
       });
       return;
     }
@@ -348,7 +348,7 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
       <input
         ref={quickFileInputRef}
         type="file"
-        accept=".pdf,.epub,application/pdf,application/epub+zip,application/x-epub+zip"
+        accept=".pdf,.epub,.txt,application/pdf,application/epub+zip,application/x-epub+zip,text/plain"
         className="hidden"
         onChange={(e) => handleQuickAddFile(e.target.files)}
       />

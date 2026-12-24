@@ -39,9 +39,9 @@ export function positionEntryToNavigationTarget(
   format: BookFormat,
   entry: ReadingPositionEntry
 ): NavigationTarget | null {
-  if (format === 'pdf') {
+  if (format === 'pdf' || format === 'txt') {
     if (typeof entry.location === 'number' && Number.isFinite(entry.location) && entry.location >= 1) {
-      return { format: 'pdf', page: Math.floor(entry.location) };
+      return { format, page: Math.floor(entry.location) };
     }
     return null;
   }

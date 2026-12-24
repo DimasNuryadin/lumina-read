@@ -46,6 +46,21 @@ const EpubReader = dynamic(() => import('./EpubReader'), {
   ),
 });
 
+const TxtReader = dynamic(() => import('./TxtReader'), {
+  ssr: false,
+  loading: () => (
+    <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
+      <div
+        className="w-10 h-10 border-3 border-t-transparent rounded-full animate-spin"
+        style={{ borderColor: 'var(--accent)', borderTopColor: 'transparent' }}
+      />
+      <p className="text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>
+        Menyiapkan berkas teks...
+      </p>
+    </div>
+  ),
+});
+
 interface ReaderScreenProps {
   book: Book;
   initialNavigation?: NavigationTarget | null;
@@ -179,6 +194,11 @@ export default function ReaderScreen({
     (href: string) => {
       if (book.format === 'epub') {
         requestNavigation({ format: 'epub', target: href });
+      } else if (book.format === 'txt') {
+        const page = parseInt(href, 10);
+        if (Number.isFinite(page) && page >= 1) {
+          requestNavigation({ format: 'txt', page });
+        }
       }
     },
     [book.format, requestNavigation]
@@ -210,6 +230,13 @@ export default function ReaderScreen({
         {book.format === 'pdf' ? (
           <PdfReader
             book={book}
+            onPageChange={handleProgressUpdate}
+            onRegisterSearch={handleRegisterSearch}
+          />
+        ) : book.format === 'txt' ? (
+          <TxtReader
+            book={book}
+            onTocLoaded={setToc}
             onPageChange={handleProgressUpdate}
             onRegisterSearch={handleRegisterSearch}
           />
