@@ -1,5 +1,9 @@
 import Dexie, { type Table } from 'dexie';
 import { computeBlobSha256 } from '@/lib/backup/hash';
+import {
+  STORAGE_FULL_GUIDANCE,
+  isQuotaExceededError,
+} from '@/lib/backup/storageQuota';
 import type {
   Annotation,
   Book,
@@ -7,6 +11,13 @@ import type {
   BookReadingPreferences,
   ReadingPositionEntry,
 } from '@/types/book';
+
+export class StorageFullError extends Error {
+  constructor(message = STORAGE_FULL_GUIDANCE) {
+    super(message);
+    this.name = 'StorageFullError';
+  }
+}
 
 export class LuminaDatabase extends Dexie {
   books!: Table<Book, string>;
@@ -49,8 +60,15 @@ export async function getBookById(id: string): Promise<Book | undefined> {
 }
 
 export async function saveBook(book: Book): Promise<string> {
-  await db.books.put(book);
-  return book.id;
+  try {
+    await db.books.put(book);
+    return book.id;
+  } catch (err) {
+    if (isQuotaExceededError(err)) {
+      throw new StorageFullError();
+    }
+    throw err;
+  }
 }
 
 /**
@@ -77,11 +95,19 @@ export async function updateBookProgress(
   progress: number,
   location: string | number
 ): Promise<void> {
-  await db.books.update(id, {
-    readingProgress: Math.min(100, Math.max(0, Math.round(progress))),
-    currentLocation: location,
-    lastReadAt: Date.now(),
-  });
+  try {
+    await db.books.update(id, {
+      readingProgress: Math.min(100, Math.max(0, Math.round(progress))),
+      currentLocation: location,
+      lastReadAt: Date.now(),
+    });
+  } catch (err) {
+    if (isQuotaExceededError(err)) {
+      console.warn('Skipped progress update because local storage quota is full:', err);
+      return;
+    }
+    throw err;
+  }
 }
 
 export async function updateBookPreferences(
