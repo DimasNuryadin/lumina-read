@@ -15,6 +15,14 @@ import {
 } from '@/lib/reader/annotations';
 import { getPdfSpreadState } from '@/lib/reader/navigation';
 import {
+  FULL_PAGE_CROP_BOX,
+  computePdfViewportScale,
+  detectPageContentBounds,
+  getVisibleScrollWindow,
+  insetsToCropBox,
+  type CropBox,
+} from '@/lib/reader/pdfLayout';
+import {
   searchPdfDocument,
   type BookSearchRunner,
   type PdfSearchableDoc,
@@ -22,6 +30,7 @@ import {
 import { useReaderStore } from '@/lib/store/useReaderStore';
 import { playPageTurnSound } from '@/lib/audio/soundEffects';
 import SelectionPopover from './SelectionPopover';
+import PdfScrollPage from './PdfScrollPage';
 import { goeyToast } from 'goey-toast';
 import {
   ChevronLeft,
@@ -74,6 +83,13 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
   const [slideDirection, setSlideDirection] = useState<'next' | 'prev'>('next');
   const [isAnimating, setIsAnimating] = useState<boolean>(false);
   const [scannedPages, setScannedPages] = useState<Record<number, boolean>>({});
+  const [basePageSize, setBasePageSize] = useState<{ width: number; height: number }>({
+    width: 595,
+    height: 842,
+  });
+  const [autoCropCache, setAutoCropCache] = useState<Record<number, CropBox>>({});
+  const autoCropInFlightRef = useRef<Set<number>>(new Set());
+  const scrollPageRefs = useRef<Map<number, HTMLDivElement>>(new Map());
   const [selectionDraft, setSelectionDraft] = useState<{
     existingId?: string;
     pageNumber: number;
@@ -101,6 +117,11 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
     setIsCurrentPdfPageScanned,
     navigationRequest,
     clearNavigationRequest,
+    readingMode,
+    pdfFitMode,
+    setPdfFitMode,
+    pdfCropMode,
+    manualCropInsets,
   } = useReaderStore();
 
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -110,8 +131,9 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
     active: false,
   });
 
-  // Two-page pairing logic (handles even total page counts cleanly)
-  const isTwoPage = settings.twoPageSpread;
+  // Reading mode flags
+  const isScrollMode = readingMode === 'scroll';
+  const isTwoPage = readingMode === 'two-page';
   const {
     leftPage,
     rightPage,
@@ -122,40 +144,92 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
     prevTargetPage,
   } = getPdfSpreadState(currentPage, totalPages, isTwoPage);
 
-  // Auto-fit scale to viewport helper (fits both width and height proportionally)
+  const getCropBoxForPage = useCallback(
+    (pageNum: number): CropBox => {
+      if (pdfCropMode === 'manual') {
+        return insetsToCropBox(manualCropInsets);
+      }
+      if (pdfCropMode === 'auto') {
+        return autoCropCache[pageNum] ?? FULL_PAGE_CROP_BOX;
+      }
+      return FULL_PAGE_CROP_BOX;
+    },
+    [pdfCropMode, manualCropInsets, autoCropCache]
+  );
+
+  // Lazily detect content bounds for auto-crop per page at lightweight thumbnail scale
+  const ensureAutoCropForPage = useCallback(
+    async (pageNum: number) => {
+      if (pdfCropMode !== 'auto' || !pdfDocRef.current) return;
+      if (autoCropCache[pageNum] || autoCropInFlightRef.current.has(pageNum)) return;
+
+      autoCropInFlightRef.current.add(pageNum);
+      try {
+        const page = await pdfDocRef.current.getPage(pageNum);
+        const vp = page.getViewport({ scale: 0.25 });
+        const offscreen = document.createElement('canvas');
+        offscreen.width = Math.max(16, Math.floor(vp.width));
+        offscreen.height = Math.max(16, Math.floor(vp.height));
+        const ctx = offscreen.getContext('2d', { willReadFrequently: true });
+        if (!ctx) return;
+
+        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+        const img = ctx.getImageData(0, 0, offscreen.width, offscreen.height);
+        const box = detectPageContentBounds(img.data, offscreen.width, offscreen.height);
+        setAutoCropCache((prev) => ({ ...prev, [pageNum]: box }));
+      } catch (e) {
+        console.debug('Auto-crop detection skipped for page', pageNum, e);
+      } finally {
+        autoCropInFlightRef.current.delete(pageNum);
+      }
+    },
+    [pdfCropMode, autoCropCache]
+  );
+
+  // Auto-fit scale to viewport helper (Fit Page or Fit Width, respecting active cropBox)
   const adjustScaleToFit = useCallback(
-    async (twoPagesMode: boolean) => {
+    async (
+      twoPagesMode: boolean,
+      fitOverride?: 'fit-page' | 'fit-width' | 'custom',
+      cropOverride?: CropBox
+    ) => {
       if (!pdfDocRef.current) return;
       try {
+        const activeFit = fitOverride ?? pdfFitMode;
+        const effectiveFit = activeFit === 'custom' ? 'fit-page' : activeFit;
         const firstPage = await pdfDocRef.current.getPage(1);
         const rawViewport = firstPage.getViewport({ scale: 1.0 });
         const availableHeight = Math.max(320, window.innerHeight - (settings.zenMode ? 36 : 150));
-        const availableWidth = Math.max(280, window.innerWidth - (window.innerWidth < 640 ? 28 : 136));
+        const availableWidth = Math.max(
+          280,
+          window.innerWidth - (window.innerWidth < 640 ? 28 : 136)
+        );
+        const activeCrop = cropOverride ?? getCropBoxForPage(currentPage);
 
-        if (twoPagesMode) {
-          const scaleByWidth = availableWidth / 2 / rawViewport.width;
-          const scaleByHeight = availableHeight / rawViewport.height;
-          const fitScale = Math.min(1.15, Math.max(0.35, Math.min(scaleByWidth, scaleByHeight)));
-          setScale(Number(fitScale.toFixed(2)));
-        } else {
-          const scaleByWidth = availableWidth / rawViewport.width;
-          const scaleByHeight = availableHeight / rawViewport.height;
-          const fitScale = Math.min(1.4, Math.max(0.35, Math.min(scaleByWidth, scaleByHeight)));
-          setScale(Number(fitScale.toFixed(2)));
-        }
+        const nextScale = computePdfViewportScale(
+          rawViewport.width,
+          rawViewport.height,
+          availableWidth,
+          availableHeight,
+          effectiveFit,
+          twoPagesMode,
+          activeCrop
+        );
+        setScale(nextScale);
       } catch (e) {
         console.debug('Failed to auto-fit PDF scale:', e);
       }
     },
-    [settings.zenMode]
+    [settings.zenMode, pdfFitMode, getCropBoxForPage, currentPage]
   );
 
-  // Load PDF Document
+  // Load PDF Document (only when book changes)
   useEffect(() => {
     let isCancelled = false;
 
     async function loadPdf() {
       setIsLoading(true);
+      setAutoCropCache({});
       try {
         const pdfjs = await import('pdfjs-dist');
         pdfjsLibRef.current = pdfjs;
@@ -179,24 +253,32 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
         setTotalPages(doc.numPages);
         setStoreTotalPages(doc.numPages);
 
-        // Adjust scale proportionally to fit screen width & height
+        // Compute initial scale from page 1 dimensions
         try {
           const firstPage = await doc.getPage(1);
           const rawViewport = firstPage.getViewport({ scale: 1.0 });
-          const availableHeight = Math.max(320, window.innerHeight - 150);
-          const availableWidth = Math.max(280, window.innerWidth - (window.innerWidth < 640 ? 28 : 136));
-
-          if (settings.twoPageSpread) {
-            const scaleByWidth = availableWidth / 2 / rawViewport.width;
-            const scaleByHeight = availableHeight / rawViewport.height;
-            const fitScale = Math.min(1.15, Math.max(0.35, Math.min(scaleByWidth, scaleByHeight)));
-            setScale(Number(fitScale.toFixed(2)));
-          } else {
-            const scaleByWidth = availableWidth / rawViewport.width;
-            const scaleByHeight = availableHeight / rawViewport.height;
-            const fitScale = Math.min(1.4, Math.max(0.35, Math.min(scaleByWidth, scaleByHeight)));
-            setScale(Number(fitScale.toFixed(2)));
+          if (!isCancelled) {
+            setBasePageSize({
+              width: rawViewport.width,
+              height: rawViewport.height,
+            });
           }
+          const storeState = useReaderStore.getState();
+          const availableHeight = Math.max(320, window.innerHeight - 150);
+          const availableWidth = Math.max(
+            280,
+            window.innerWidth - (window.innerWidth < 640 ? 28 : 136)
+          );
+          const fitScale = computePdfViewportScale(
+            rawViewport.width,
+            rawViewport.height,
+            availableWidth,
+            availableHeight,
+            storeState.pdfFitMode === 'custom' ? 'fit-page' : storeState.pdfFitMode,
+            storeState.readingMode === 'two-page',
+            FULL_PAGE_CROP_BOX
+          );
+          setScale(fitScale);
         } catch (e) {
           console.debug(e);
         }
@@ -229,7 +311,39 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
         }
       }
     };
-  }, [book, setStoreTotalPages, settings.twoPageSpread]);
+  }, [book, setStoreTotalPages]);
+
+  // Re-calculate scale when spread, fit mode, or crop mode changes
+  useEffect(() => {
+    if (!isLoading && pdfDocRef.current && pdfFitMode !== 'custom') {
+      adjustScaleToFit(isTwoPage);
+    }
+  }, [isTwoPage, pdfFitMode, pdfCropMode, manualCropInsets, isLoading, adjustScaleToFit]);
+
+  // Trigger auto-crop detection for visible pages
+  useEffect(() => {
+    if (isLoading || pdfCropMode !== 'auto') return;
+    if (isScrollMode) {
+      for (const p of getVisibleScrollWindow(currentPage, totalPages, 2)) {
+        ensureAutoCropForPage(p);
+      }
+    } else if (isTwoPage) {
+      ensureAutoCropForPage(leftPage);
+      if (rightPage) ensureAutoCropForPage(rightPage);
+    } else {
+      ensureAutoCropForPage(currentPage);
+    }
+  }, [
+    isLoading,
+    pdfCropMode,
+    isScrollMode,
+    isTwoPage,
+    currentPage,
+    leftPage,
+    rightPage,
+    totalPages,
+    ensureAutoCropForPage,
+  ]);
 
   // Load saved annotations for this book
   useEffect(() => {
@@ -368,8 +482,9 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
     [scale]
   );
 
-  // Render trigger on page change, scale change, or spread change
+  // Render trigger on page change, scale change, or spread change (paginated / two-page only)
   useEffect(() => {
+    if (isScrollMode) return;
     if (!isLoading && pdfDocRef.current) {
       const restoreScrollCenter = () => {
         const ratio = pendingScrollRatioRef.current;
@@ -416,7 +531,140 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
         ).then(restoreScrollCenter);
       }
     }
-  }, [currentPage, leftPage, rightPage, isTwoPage, isLoading, renderPageToCanvas]);
+  }, [currentPage, leftPage, rightPage, isTwoPage, isScrollMode, isLoading, renderPageToCanvas]);
+
+  // Continuous scroll renderer for virtualized PdfScrollPage slots
+  const renderScrollPage = useCallback(
+    async (
+      pageNum: number,
+      canvas: HTMLCanvasElement,
+      textLayerEl: HTMLDivElement,
+      renderTaskRef?: React.MutableRefObject<{ cancel: () => void; promise?: Promise<unknown> } | null>,
+      isCancelled?: () => boolean
+    ) => {
+      if (!pdfDocRef.current) return;
+      if (renderTaskRef?.current) {
+        const oldTask = renderTaskRef.current;
+        renderTaskRef.current = null;
+        try {
+          oldTask.cancel();
+          if (oldTask.promise) {
+            await oldTask.promise.catch(() => {});
+          }
+        } catch {
+          // ignore
+        }
+      }
+      if (isCancelled?.()) return;
+      try {
+        const page = await pdfDocRef.current.getPage(pageNum);
+        if (isCancelled?.()) return;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+
+        const dpr = window.devicePixelRatio || 1;
+        const viewport = page.getViewport({ scale });
+
+        canvas.width = Math.floor(viewport.width * dpr);
+        canvas.height = Math.floor(viewport.height * dpr);
+        canvas.style.width = `${Math.floor(viewport.width)}px`;
+        canvas.style.height = `${Math.floor(viewport.height)}px`;
+
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const task = page.render({ canvasContext: ctx, viewport });
+        if (renderTaskRef) {
+          renderTaskRef.current = task;
+        }
+        await task.promise;
+        if (renderTaskRef && renderTaskRef.current === task) {
+          renderTaskRef.current = null;
+        }
+        if (isCancelled?.()) return;
+
+        if (pdfjsLibRef.current) {
+          textLayerEl.innerHTML = '';
+          textLayerEl.style.width = `${Math.floor(viewport.width)}px`;
+          textLayerEl.style.height = `${Math.floor(viewport.height)}px`;
+          textLayerEl.style.setProperty('--total-scale-factor', String(viewport.scale));
+
+          const textContent = await page.getTextContent();
+          const hasText = Array.isArray(textContent?.items)
+            ? textContent.items.some(
+                (item: { str?: string }) => typeof item?.str === 'string' && item.str.trim().length > 0
+              )
+            : false;
+
+          setScannedPages((prev) =>
+            prev[pageNum] === !hasText ? prev : { ...prev, [pageNum]: !hasText }
+          );
+
+          if (hasText && pdfjsLibRef.current.TextLayer) {
+            const textLayer = new pdfjsLibRef.current.TextLayer({
+              textContentSource: textContent,
+              container: textLayerEl,
+              viewport,
+            });
+            await textLayer.render();
+          }
+        }
+      } catch (err: any) {
+        if (err?.name !== 'RenderingCancelledException') {
+          console.error(`PDF Scroll Page ${pageNum} render error:`, err);
+        }
+      }
+    },
+    [scale]
+  );
+
+  const registerScrollPageElement = useCallback((pageNum: number, el: HTMLDivElement | null) => {
+    if (el) {
+      scrollPageRefs.current.set(pageNum, el);
+    } else {
+      scrollPageRefs.current.delete(pageNum);
+    }
+  }, []);
+
+  // Track visible page in continuous scroll mode via IntersectionObserver
+  useEffect(() => {
+    if (!isScrollMode || isLoading || !stageRef.current) return;
+    const rootEl = stageRef.current;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        let bestPage: number | null = null;
+        let bestRatio = 0;
+        for (const entry of entries) {
+          if (entry.isIntersecting && entry.intersectionRatio > bestRatio) {
+            const pAttr = (entry.target as HTMLElement).dataset.pdfPage;
+            const parsed = pAttr ? parseInt(pAttr, 10) : NaN;
+            if (!isNaN(parsed)) {
+              bestRatio = entry.intersectionRatio;
+              bestPage = parsed;
+            }
+          }
+        }
+        if (bestPage !== null) {
+          setCurrentPage(bestPage);
+        }
+      },
+      {
+        root: rootEl,
+        threshold: [0.15, 0.35, 0.6],
+      }
+    );
+
+    scrollPageRefs.current.forEach((el) => observer.observe(el));
+
+    // Scroll to initial/current page when entering scroll mode
+    const activeEl = scrollPageRefs.current.get(currentPage);
+    if (activeEl) {
+      requestAnimationFrame(() => {
+        activeEl.scrollIntoView({ block: 'start' });
+      });
+    }
+
+    return () => observer.disconnect();
+  }, [isScrollMode, isLoading, totalPages]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const applyZoomWithCenter = useCallback((nextScale: number | ((prev: number) => number)) => {
     const stage = stageRef.current;
@@ -430,8 +678,9 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
           : 0.5,
       };
     }
+    setPdfFitMode('custom');
     setScale(nextScale);
-  }, []);
+  }, [setPdfFitMode]);
 
   // Store and Progress Syncing
   useEffect(() => {
@@ -460,13 +709,20 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
 
       // Immediately change state to allow rapid clicking
       setCurrentPage(validPage);
+      if (isScrollMode) {
+        const targetEl = scrollPageRefs.current.get(validPage);
+        if (targetEl) {
+          targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        return;
+      }
       setSlideDirection(direction);
       setIsAnimating(true);
       setTimeout(() => {
         setIsAnimating(false);
       }, 120);
     },
-    [totalPages, currentPage, settings.soundEffects]
+    [totalPages, currentPage, settings.soundEffects, isScrollMode]
   );
 
   const handleNextPage = useCallback(() => {
@@ -822,13 +1078,50 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
           </div>
         )}
 
-      {/* Main Reading Stage — scrollable when zoomed in, centered when fit */}
+      {/* Main Reading Stage — scrollable when zoomed in or in continuous scroll mode */}
       <div
         ref={stageRef}
         className={`relative w-full h-full overflow-auto flex p-2 sm:p-4 touch-pan-x touch-pan-y ${
+          isScrollMode ? 'flex-col items-center gap-4 pb-20' : ''
+        } ${
           isLoading ? 'opacity-0' : 'opacity-100 transition-opacity duration-200'
         }`}
       >
+        {isScrollMode ? (
+          (() => {
+            const visibleSet = new Set(getVisibleScrollWindow(currentPage, totalPages, 2));
+            return (
+              <div
+                className="w-full flex flex-col items-center gap-4 py-2"
+                style={{
+                  transform: pinchRatio !== 1 ? `scale(${pinchRatio})` : undefined,
+                  transformOrigin: 'top center',
+                }}
+              >
+                {Array.from({ length: totalPages }, (_, idx) => {
+                  const pNum = idx + 1;
+                  return (
+                    <PdfScrollPage
+                      key={pNum}
+                      pageNumber={pNum}
+                      shouldRender={visibleSet.has(pNum)}
+                      scale={scale}
+                      basePageWidth={basePageSize.width}
+                      basePageHeight={basePageSize.height}
+                      cropBox={getCropBoxForPage(pNum)}
+                      themeFilter={getThemeFilter()}
+                      boxShadow={getPageBoxShadow()}
+                      renderPage={renderScrollPage}
+                      renderHighlights={renderHighlightLayer}
+                      onTextSelection={handleTextSelectionCheck}
+                      registerPageElement={registerScrollPageElement}
+                    />
+                  );
+                })}
+              </div>
+            );
+          })()
+        ) : (
         <div
           className="relative m-auto flex items-center justify-center"
           style={{
@@ -855,55 +1148,77 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
         {/* BOOK CONTAINER */}
         {!isTwoPage ? (
           /* SINGLE PAGE VIEW */
-          <div className="relative">
-            {/* Stacked Pages Edge Depth on the right */}
-            <div
-              className="absolute -right-2 top-1.5 bottom-1.5 w-2 rounded-r-sm pointer-events-none transition-colors"
-              style={{
-                backgroundColor: settings.theme === 'dark' ? '#27272A' : '#EFECE4',
-                boxShadow: 'inset -1px 0 2px rgba(0,0,0,0.15)',
-              }}
-            />
+          (() => {
+            const cropBox = getCropBoxForPage(currentPage);
+            const fullW = Math.floor(basePageSize.width * scale);
+            const fullH = Math.floor(basePageSize.height * scale);
+            const isCropped =
+              cropBox.x !== 0 || cropBox.y !== 0 || cropBox.width !== 1 || cropBox.height !== 1;
+            const frameW = Math.max(120, Math.floor(fullW * cropBox.width));
+            const frameH = Math.max(120, Math.floor(fullH * cropBox.height));
+            const offsetX = Math.floor(cropBox.x * fullW);
+            const offsetY = Math.floor(cropBox.y * fullH);
 
-            {/* Book Paper with Smooth Transition */}
-            <div
-              style={{
-                transform: isAnimating
-                  ? slideDirection === 'next'
-                    ? 'translateX(-12px)'
-                    : 'translateX(12px)'
-                  : 'translateX(0)',
-                transition: isAnimating ? 'transform 0.08s ease-out' : 'transform 0.12s ease-out',
-                filter: getThemeFilter(),
-                boxShadow: getPageBoxShadow(),
-                backgroundColor: '#FFFFFF',
-              }}
-              className="relative rounded-md overflow-hidden border border-black/10 dark:border-white/10"
-            >
-              {/* Ribbon Bookmark Accent (Top Right) */}
-              <div
-                className="absolute top-0 right-8 w-3.5 h-7 z-20 pointer-events-none shadow-sm rounded-b-xs"
-                style={{
-                  backgroundColor: 'var(--accent)',
-                }}
-              />
+            return (
+              <div className="relative">
+                {/* Stacked Pages Edge Depth on the right */}
+                <div
+                  className="absolute -right-2 top-1.5 bottom-1.5 w-2 rounded-r-sm pointer-events-none transition-colors"
+                  style={{
+                    backgroundColor: settings.theme === 'dark' ? '#27272A' : '#EFECE4',
+                    boxShadow: 'inset -1px 0 2px rgba(0,0,0,0.15)',
+                  }}
+                />
 
-              {/* Book Spine crease shadow on left */}
-              <div className="absolute inset-y-0 left-0 w-5 pointer-events-none bg-gradient-to-r from-black/20 via-black/5 to-transparent z-10" />
+                {/* Book Paper with Smooth Transition */}
+                <div
+                  style={{
+                    width: isCropped ? `${frameW}px` : undefined,
+                    height: isCropped ? `${frameH}px` : undefined,
+                    transform: isAnimating
+                      ? slideDirection === 'next'
+                        ? 'translateX(-12px)'
+                        : 'translateX(12px)'
+                      : 'translateX(0)',
+                    transition: isAnimating ? 'transform 0.08s ease-out' : 'transform 0.12s ease-out',
+                    filter: getThemeFilter(),
+                    boxShadow: getPageBoxShadow(),
+                    backgroundColor: '#FFFFFF',
+                  }}
+                  className="relative rounded-md overflow-hidden border border-black/10 dark:border-white/10"
+                >
+                  {/* Ribbon Bookmark Accent (Top Right) */}
+                  <div
+                    className="absolute top-0 right-8 w-3.5 h-7 z-20 pointer-events-none shadow-sm rounded-b-xs"
+                    style={{
+                      backgroundColor: 'var(--accent)',
+                    }}
+                  />
 
-              {/* Canvas + Highlight Overlay + Aligned TextLayer */}
-              <div
-                className="relative"
-                onClick={handleSingleCanvasTap}
-                onMouseUp={() => handleTextSelectionCheck(currentPage, leftTextLayerRef.current)}
-                onTouchEnd={() => handleTextSelectionCheck(currentPage, leftTextLayerRef.current)}
-              >
-                <canvas ref={leftCanvasRef} className="block cursor-pointer" />
-                {renderHighlightLayer(currentPage)}
-                <div ref={leftTextLayerRef} className="pdf-text-layer absolute inset-0 select-text z-[15]" />
+                  {/* Book Spine crease shadow on left */}
+                  <div className="absolute inset-y-0 left-0 w-5 pointer-events-none bg-gradient-to-r from-black/20 via-black/5 to-transparent z-10" />
+
+                  {/* Canvas + Highlight Overlay + Aligned TextLayer */}
+                  <div
+                    className="relative"
+                    style={{
+                      transform:
+                        isCropped && (offsetX !== 0 || offsetY !== 0)
+                          ? `translate(${-offsetX}px, ${-offsetY}px)`
+                          : undefined,
+                    }}
+                    onClick={handleSingleCanvasTap}
+                    onMouseUp={() => handleTextSelectionCheck(currentPage, leftTextLayerRef.current)}
+                    onTouchEnd={() => handleTextSelectionCheck(currentPage, leftTextLayerRef.current)}
+                  >
+                    <canvas ref={leftCanvasRef} className="block cursor-pointer" />
+                    {renderHighlightLayer(currentPage)}
+                    <div ref={leftTextLayerRef} className="pdf-text-layer absolute inset-0 select-text z-[15]" />
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
+            );
+          })()
         ) : (
           /* TWO-PAGE SPREAD VIEW (DUAL PAGE / OPEN BOOK) */
           <div
@@ -1033,6 +1348,7 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
           <ChevronRight className="w-5 h-5" />
         </button>
         </div>
+        )}
       </div>
 
       {/* Floating Bottom Control Capsule - Hides smoothly in Zen Mode */}
@@ -1152,7 +1468,26 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
         </button>
 
         <button
-          onClick={() => adjustScaleToFit(settings.twoPageSpread)}
+          onClick={() => {
+            const nextFit = pdfFitMode === 'fit-width' ? 'fit-page' : 'fit-width';
+            setPdfFitMode(nextFit);
+            adjustScaleToFit(isTwoPage, nextFit);
+          }}
+          className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-colors shrink-0 ${
+            pdfFitMode === 'fit-width'
+              ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+              : 'hover:bg-black/5 dark:hover:bg-white/10'
+          }`}
+          title={pdfFitMode === 'fit-width' ? 'Ubah ke Fit Page' : 'Ubah ke Fit Width'}
+        >
+          {pdfFitMode === 'fit-width' ? 'Fit Width' : 'Fit Page'}
+        </button>
+
+        <button
+          onClick={() => {
+            setPdfFitMode('fit-page');
+            adjustScaleToFit(isTwoPage, 'fit-page');
+          }}
           className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
           title="Pas ke Layar"
         >

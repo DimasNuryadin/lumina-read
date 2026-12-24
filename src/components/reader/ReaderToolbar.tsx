@@ -80,7 +80,6 @@ export default function ReaderToolbar({
     setFontFamily,
     setPageTurnAnimation,
     setPdfDarkModeStyle,
-    setTwoPageSpread,
     toggleSoundEffects,
     toggleZenMode,
     isControlsVisible,
@@ -95,6 +94,15 @@ export default function ReaderToolbar({
     savePreSearchLocationIfEmpty,
     returnToPreSearchLocation,
     clearPreSearchLocation,
+    readingMode,
+    setReadingMode,
+    pdfFitMode,
+    setPdfFitMode,
+    pdfCropMode,
+    setPdfCropMode,
+    manualCropInsets,
+    setManualCropInsets,
+    resetPdfCrop,
     isSidebarOpen,
     setSidebarOpen,
     activeSidebarTab,
@@ -1377,48 +1385,203 @@ export default function ReaderToolbar({
                     </div>
                   </div>
 
-                  {/* Tata Letak Dua Halaman (Two-Page Spread) */}
+                  {/* Mode Baca (1 Halaman / 2 Halaman / Gulir Kontinu) */}
                   <div>
                     <label
                       className="text-xs font-bold tracking-wider uppercase mb-2 block flex items-center gap-1.5"
                       style={{ color: 'var(--text-muted)' }}
                     >
                       <BookOpen className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-                      Tata Letak Lembaran
+                      Mode Baca (Per Buku)
                     </label>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-3 gap-2">
                       <button
+                        type="button"
                         onClick={() => {
-                          setTwoPageSpread(false);
+                          setReadingMode('paginated');
                           goeyToast.info('Mode 1 Halaman Aktif');
                         }}
-                        className="flex items-center justify-center gap-2 p-2.5 rounded-xl border text-xs font-bold transition-all"
+                        className="flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer"
                         style={{
-                          backgroundColor: !settings.twoPageSpread ? 'var(--accent-bg)' : 'var(--bg-subtle)',
-                          borderColor: !settings.twoPageSpread ? 'var(--accent)' : 'var(--border-color)',
-                          color: !settings.twoPageSpread ? 'var(--accent-text)' : 'var(--text-primary)',
+                          backgroundColor: readingMode === 'paginated' ? 'var(--accent-bg)' : 'var(--bg-subtle)',
+                          borderColor: readingMode === 'paginated' ? 'var(--accent)' : 'var(--border-color)',
+                          color: readingMode === 'paginated' ? 'var(--accent-text)' : 'var(--text-primary)',
                         }}
                       >
                         <FileText className="w-4 h-4" />
                         1 Halaman
                       </button>
                       <button
+                        type="button"
                         onClick={() => {
-                          setTwoPageSpread(true);
-                          goeyToast.info('Mode 2 Halaman (Buku Terbuka) Aktif');
+                          setReadingMode('two-page');
+                          goeyToast.info('Mode 2 Halaman Aktif');
                         }}
-                        className="flex items-center justify-center gap-2 p-2.5 rounded-xl border text-xs font-bold transition-all"
+                        className="flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer"
                         style={{
-                          backgroundColor: settings.twoPageSpread ? 'var(--accent-bg)' : 'var(--bg-subtle)',
-                          borderColor: settings.twoPageSpread ? 'var(--accent)' : 'var(--border-color)',
-                          color: settings.twoPageSpread ? 'var(--accent-text)' : 'var(--text-primary)',
+                          backgroundColor: readingMode === 'two-page' ? 'var(--accent-bg)' : 'var(--bg-subtle)',
+                          borderColor: readingMode === 'two-page' ? 'var(--accent)' : 'var(--border-color)',
+                          color: readingMode === 'two-page' ? 'var(--accent-text)' : 'var(--text-primary)',
                         }}
                       >
                         <BookOpen className="w-4 h-4" />
-                        2 Halaman (Buku)
+                        2 Halaman
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReadingMode('scroll');
+                          goeyToast.info('Mode Gulir Kontinu Aktif');
+                        }}
+                        className="flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer"
+                        style={{
+                          backgroundColor: readingMode === 'scroll' ? 'var(--accent-bg)' : 'var(--bg-subtle)',
+                          borderColor: readingMode === 'scroll' ? 'var(--accent)' : 'var(--border-color)',
+                          color: readingMode === 'scroll' ? 'var(--accent-text)' : 'var(--text-primary)',
+                        }}
+                      >
+                        <List className="w-4 h-4" />
+                        Gulir Kontinu
                       </button>
                     </div>
                   </div>
+
+                  {/* Pengaturan PDF: Fit & Potong Margin (Per Buku) */}
+                  {book.format === 'pdf' && (
+                    <div className="space-y-4 pt-3 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                      <div>
+                        <label
+                          className="text-xs font-bold tracking-wider uppercase mb-2 block"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          Penskalaan PDF
+                        </label>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setPdfFitMode('fit-page')}
+                            className="p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer"
+                            style={{
+                              backgroundColor: pdfFitMode === 'fit-page' ? 'var(--accent-bg)' : 'var(--bg-subtle)',
+                              borderColor: pdfFitMode === 'fit-page' ? 'var(--accent)' : 'var(--border-color)',
+                              color: pdfFitMode === 'fit-page' ? 'var(--accent-text)' : 'var(--text-primary)',
+                            }}
+                          >
+                            Fit Page
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPdfFitMode('fit-width')}
+                            className="p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer"
+                            style={{
+                              backgroundColor: pdfFitMode === 'fit-width' ? 'var(--accent-bg)' : 'var(--bg-subtle)',
+                              borderColor: pdfFitMode === 'fit-width' ? 'var(--accent)' : 'var(--border-color)',
+                              color: pdfFitMode === 'fit-width' ? 'var(--accent-text)' : 'var(--text-primary)',
+                            }}
+                          >
+                            Fit Width
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between mb-2">
+                          <label
+                            className="text-xs font-bold tracking-wider uppercase"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            Potong Margin PDF
+                          </label>
+                          {pdfCropMode !== 'off' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                resetPdfCrop();
+                                goeyToast.info('Pemotongan margin direset');
+                              }}
+                              className="text-[11px] font-bold px-2 py-0.5 rounded-lg border hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                              style={{ borderColor: 'var(--border-color)', color: 'var(--accent)' }}
+                            >
+                              Reset
+                            </button>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setPdfCropMode('off')}
+                            className="p-2 rounded-xl border text-xs font-bold transition-all cursor-pointer"
+                            style={{
+                              backgroundColor: pdfCropMode === 'off' ? 'var(--accent-bg)' : 'var(--bg-subtle)',
+                              borderColor: pdfCropMode === 'off' ? 'var(--accent)' : 'var(--border-color)',
+                              color: pdfCropMode === 'off' ? 'var(--accent-text)' : 'var(--text-primary)',
+                            }}
+                          >
+                            Mati
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPdfCropMode('auto')}
+                            className="p-2 rounded-xl border text-xs font-bold transition-all cursor-pointer"
+                            style={{
+                              backgroundColor: pdfCropMode === 'auto' ? 'var(--accent-bg)' : 'var(--bg-subtle)',
+                              borderColor: pdfCropMode === 'auto' ? 'var(--accent)' : 'var(--border-color)',
+                              color: pdfCropMode === 'auto' ? 'var(--accent-text)' : 'var(--text-primary)',
+                            }}
+                          >
+                            Otomatis
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPdfCropMode('manual')}
+                            className="p-2 rounded-xl border text-xs font-bold transition-all cursor-pointer"
+                            style={{
+                              backgroundColor: pdfCropMode === 'manual' ? 'var(--accent-bg)' : 'var(--bg-subtle)',
+                              borderColor: pdfCropMode === 'manual' ? 'var(--accent)' : 'var(--border-color)',
+                              color: pdfCropMode === 'manual' ? 'var(--accent-text)' : 'var(--text-primary)',
+                            }}
+                          >
+                            Manual
+                          </button>
+                        </div>
+
+                        {pdfCropMode === 'manual' && (
+                          <div className="mt-3 space-y-2 p-3 rounded-xl border" style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-color)' }}>
+                            {(
+                              [
+                                ['left', 'Kiri'],
+                                ['right', 'Kanan'],
+                                ['top', 'Atas'],
+                                ['bottom', 'Bawah'],
+                              ] as const
+                            ).map(([edge, label]) => (
+                              <div key={edge} className="flex items-center gap-2 text-xs">
+                                <span className="w-12 font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                                  {label}
+                                </span>
+                                <input
+                                  type="range"
+                                  min={0}
+                                  max={35}
+                                  value={Math.round((manualCropInsets[edge] || 0) * 100)}
+                                  onChange={(e) =>
+                                    setManualCropInsets({
+                                      ...manualCropInsets,
+                                      [edge]: Number(e.target.value) / 100,
+                                    })
+                                  }
+                                  className="flex-1 accent-amber-600 cursor-pointer"
+                                />
+                                <span className="w-9 text-right font-mono text-[11px]">
+                                  {Math.round((manualCropInsets[edge] || 0) * 100)}%
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Sound Effect Toggle */}
                   <div className="pt-3 border-t flex items-center justify-between" style={{ borderColor: 'var(--border-subtle)' }}>
