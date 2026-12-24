@@ -1,12 +1,14 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import type {
   Book,
   Bookmark,
+  BookSearchResult,
   HighlightColor,
   TableOfContentsItem,
 } from '@/types/book';
+import type { BookSearchRunner, SearchProgress } from '@/lib/reader/search';
 import { useReaderStore } from '@/lib/store/useReaderStore';
 import {
   addBookmark,
@@ -49,6 +51,11 @@ import {
   FileText,
   Highlighter,
   Pencil,
+  Search,
+  ChevronUp,
+  ChevronDown,
+  Undo2,
+  AlertCircle,
 } from 'lucide-react';
 
 interface ReaderToolbarProps {
@@ -56,6 +63,7 @@ interface ReaderToolbarProps {
   onBackToLibrary: () => void;
   toc?: TableOfContentsItem[];
   onSelectTocItem?: (href: string) => void;
+  searchRunnerRef?: React.RefObject<BookSearchRunner | null>;
 }
 
 export default function ReaderToolbar({
@@ -63,6 +71,7 @@ export default function ReaderToolbar({
   onBackToLibrary,
   toc = [],
   onSelectTocItem,
+  searchRunnerRef,
 }: ReaderToolbarProps) {
   const {
     settings,
@@ -82,6 +91,10 @@ export default function ReaderToolbar({
     annotations,
     setAnnotations,
     requestNavigation,
+    preSearchLocation,
+    savePreSearchLocationIfEmpty,
+    returnToPreSearchLocation,
+    clearPreSearchLocation,
     isSidebarOpen,
     setSidebarOpen,
     activeSidebarTab,
@@ -94,6 +107,112 @@ export default function ReaderToolbar({
   const [editingAnnotationId, setEditingAnnotationId] = useState<string | null>(null);
   const [editingNoteText, setEditingNoteText] = useState<string>('');
   const [editingColor, setEditingColor] = useState<HighlightColor>('amber');
+
+  // In-book search state (P3)
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [searchResults, setSearchResults] = useState<BookSearchResult[]>([]);
+  const [activeSearchIndex, setActiveSearchIndex] = useState<number>(-1);
+  const [isSearching, setIsSearching] = useState<boolean>(false);
+  const [searchProgress, setSearchProgress] = useState<SearchProgress | null>(null);
+  const [searchHasText, setSearchHasText] = useState<boolean>(true);
+  const [hasSearched, setHasSearched] = useState<boolean>(false);
+  const searchAbortRef = useRef<AbortController | null>(null);
+
+  // Update search query and immediately clear results if empty (avoids setState in effect)
+  const handleSearchQueryChange = (nextQuery: string) => {
+    setSearchQuery(nextQuery);
+    if (!nextQuery.trim()) {
+      searchAbortRef.current?.abort();
+      searchAbortRef.current = null;
+      setSearchResults([]);
+      setActiveSearchIndex(-1);
+      setIsSearching(false);
+      setSearchProgress(null);
+      setSearchHasText(true);
+      setHasSearched(false);
+    }
+  };
+
+  // Run debounced chunked search and cancel previous search when query changes
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    searchAbortRef.current?.abort();
+    searchAbortRef.current = null;
+
+    if (!trimmed) return;
+
+    const runner = searchRunnerRef?.current;
+    if (!runner) return;
+
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+
+    const timer = setTimeout(async () => {
+      if (controller.signal.aborted) return;
+      setIsSearching(true);
+      setHasSearched(false);
+      setSearchProgress(null);
+      setSearchResults([]);
+      setActiveSearchIndex(-1);
+
+      try {
+        const outcome = await runner(trimmed, {
+          signal: controller.signal,
+          onProgress: (p) => {
+            if (!controller.signal.aborted) {
+              setSearchProgress(p);
+            }
+          },
+          onPartialResults: (partial) => {
+            if (!controller.signal.aborted) {
+              setSearchResults(partial);
+            }
+          },
+        });
+
+        if (controller.signal.aborted || outcome.cancelled) return;
+        setSearchResults(outcome.results);
+        setSearchHasText(outcome.hasSelectableText);
+        setActiveSearchIndex(outcome.results.length > 0 ? 0 : -1);
+        setHasSearched(true);
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          console.error('Book search error:', err);
+          setHasSearched(true);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsSearching(false);
+        }
+      }
+    }, 220);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchQuery, searchRunnerRef]);
+
+  const navigateToSearchResult = (index: number) => {
+    const targetResult = searchResults[index];
+    if (!targetResult) return;
+    savePreSearchLocationIfEmpty();
+    setActiveSearchIndex(index);
+    requestNavigation(targetResult.target);
+  };
+
+  const handleNextSearchResult = () => {
+    if (searchResults.length === 0) return;
+    const nextIdx = activeSearchIndex < 0 ? 0 : (activeSearchIndex + 1) % searchResults.length;
+    navigateToSearchResult(nextIdx);
+  };
+
+  const handlePrevSearchResult = () => {
+    if (searchResults.length === 0) return;
+    const prevIdx =
+      activeSearchIndex <= 0 ? searchResults.length - 1 : activeSearchIndex - 1;
+    navigateToSearchResult(prevIdx);
+  };
 
   // Load Bookmarks for current book
   const refreshBookmarks = React.useCallback(async () => {
@@ -284,6 +403,19 @@ export default function ReaderToolbar({
               </span>
             </button>
 
+            {/* Search in book button */}
+            <button
+              onClick={() => {
+                setActiveSidebarTab('search');
+                setSidebarOpen(true);
+              }}
+              title="Cari dalam Buku"
+              aria-label="Cari dalam Buku"
+              className="p-1.5 sm:p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+            >
+              <Search className="w-4 h-4" />
+            </button>
+
             {/* Annotations / Highlights button */}
             <button
               onClick={() => {
@@ -382,6 +514,16 @@ export default function ReaderToolbar({
                   }}
                 >
                   Catatan ({annotations.length})
+                </button>
+                <button
+                  onClick={() => setActiveSidebarTab('search')}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer"
+                  style={{
+                    backgroundColor: activeSidebarTab === 'search' ? 'var(--accent)' : 'transparent',
+                    color: activeSidebarTab === 'search' ? '#ffffff' : 'var(--text-secondary)',
+                  }}
+                >
+                  Cari
                 </button>
                 <button
                   onClick={() => setActiveSidebarTab('settings')}
@@ -783,6 +925,209 @@ export default function ReaderToolbar({
                   </div>
                 );
               })()}
+
+              {/* TAB: In-Book Search (P3) */}
+              {activeSidebarTab === 'search' && (
+                <div className="space-y-4">
+                  {/* Search Input */}
+                  <div className="relative">
+                    <Search
+                      className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                      style={{ color: 'var(--text-muted)' }}
+                    />
+                    <input
+                      type="search"
+                      value={searchQuery}
+                      onChange={(e) => handleSearchQueryChange(e.target.value)}
+                      placeholder="Cari kata atau frasa dalam buku..."
+                      aria-label="Kata kunci pencarian buku"
+                      autoFocus
+                      className="w-full pl-9 pr-9 py-2.5 rounded-xl border text-xs font-medium focus:outline-none"
+                      style={{
+                        backgroundColor: 'var(--bg-subtle)',
+                        borderColor: 'var(--border-color)',
+                        color: 'var(--text-primary)',
+                      }}
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleSearchQueryChange('');
+                          clearPreSearchLocation();
+                        }}
+                        aria-label="Bersihkan pencarian"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Return to pre-search position */}
+                  {preSearchLocation && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        returnToPreSearchLocation();
+                        setSidebarOpen(false);
+                      }}
+                      className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer hover:bg-black/5 dark:hover:bg-white/5"
+                      style={{
+                        backgroundColor: 'var(--accent-bg)',
+                        borderColor: 'var(--accent)',
+                        color: 'var(--accent-text)',
+                      }}
+                    >
+                      <Undo2 className="w-3.5 h-3.5" />
+                      <span>Kembali ke posisi sebelum pencarian</span>
+                    </button>
+                  )}
+
+                  {/* Scanning progress */}
+                  {isSearching && (
+                    <div className="flex items-center justify-between text-xs font-semibold px-1" style={{ color: 'var(--text-secondary)' }}>
+                      <span>
+                        {searchProgress
+                          ? `Memindai ${searchProgress.scanned} / ${searchProgress.total}...`
+                          : 'Memindai isi buku...'}
+                      </span>
+                      {searchResults.length > 0 && (
+                        <span style={{ color: 'var(--accent)' }}>{searchResults.length} ditemukan</span>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Result count & Prev / Next controls */}
+                  {searchResults.length > 0 && (
+                    <div
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border"
+                      style={{
+                        backgroundColor: 'var(--bg-subtle)',
+                        borderColor: 'var(--border-color)',
+                      }}
+                    >
+                      <span className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+                        {activeSearchIndex >= 0
+                          ? `Hasil ${activeSearchIndex + 1} dari ${searchResults.length}`
+                          : `${searchResults.length} hasil ditemukan`}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={handlePrevSearchResult}
+                          title="Hasil sebelumnya"
+                          aria-label="Hasil sebelumnya"
+                          className="p-1.5 rounded-lg border hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                          style={{ borderColor: 'var(--border-color)' }}
+                        >
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleNextSearchResult}
+                          title="Hasil berikutnya"
+                          aria-label="Hasil berikutnya"
+                          className="p-1.5 rounded-lg border hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                          style={{ borderColor: 'var(--border-color)' }}
+                        >
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Results List */}
+                  {searchResults.length > 0 ? (
+                    <div className="space-y-2">
+                      {searchResults.map((res, idx) => {
+                        const isActive = idx === activeSearchIndex;
+                        const before = res.snippet.slice(0, res.matchStart);
+                        const match = res.snippet.slice(
+                          res.matchStart,
+                          res.matchStart + res.matchLength
+                        );
+                        const after = res.snippet.slice(res.matchStart + res.matchLength);
+
+                        return (
+                          <button
+                            key={res.id}
+                            type="button"
+                            onClick={() => navigateToSearchResult(idx)}
+                            className="w-full text-left p-3 rounded-xl border transition-all cursor-pointer space-y-1 hover:bg-black/5 dark:hover:bg-white/5"
+                            style={{
+                              backgroundColor: isActive ? 'var(--accent-bg)' : 'var(--bg-subtle)',
+                              borderColor: isActive ? 'var(--accent)' : 'var(--border-color)',
+                            }}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className="text-[11px] font-bold"
+                                style={{ color: isActive ? 'var(--accent-text)' : 'var(--accent)' }}
+                              >
+                                {res.locationLabel}
+                              </span>
+                              <span className="text-[10px] font-mono" style={{ color: 'var(--text-muted)' }}>
+                                #{idx + 1}
+                              </span>
+                            </div>
+                            <p className="text-xs leading-relaxed" style={{ color: 'var(--text-primary)' }}>
+                              {before}
+                              <mark
+                                className="px-0.5 rounded font-bold"
+                                style={{
+                                  backgroundColor: 'rgba(245, 158, 11, 0.35)',
+                                  color: 'inherit',
+                                }}
+                              >
+                                {match}
+                              </mark>
+                              {after}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : hasSearched && !isSearching ? (
+                    !searchHasText && book.format === 'pdf' ? (
+                      <div
+                        role="status"
+                        className="p-4 rounded-xl border text-center space-y-2"
+                        style={{
+                          backgroundColor: 'var(--bg-subtle)',
+                          borderColor: 'var(--border-color)',
+                          color: 'var(--text-secondary)',
+                        }}
+                      >
+                        <AlertCircle className="w-6 h-6 mx-auto text-amber-500" />
+                        <p className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+                          PDF hasil pindai tidak memiliki lapisan teks
+                        </p>
+                        <p className="text-xs">
+                          Pencarian teks tidak tersedia untuk dokumen hasil pindai tanpa lapisan teks.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="text-center py-12 text-xs space-y-1.5" style={{ color: 'var(--text-muted)' }}>
+                        <Search className="w-7 h-7 mx-auto opacity-40" />
+                        <p className="font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                          Tidak ada hasil untuk “{searchQuery.trim()}”
+                        </p>
+                        <p>Coba kata kunci lain atau periksa ejaan.</p>
+                      </div>
+                    )
+                  ) : !searchQuery.trim() ? (
+                    <div className="text-center py-12 text-xs space-y-1.5" style={{ color: 'var(--text-muted)' }}>
+                      <Search className="w-7 h-7 mx-auto opacity-40" />
+                      <p className="font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                        Cari isi buku secara lokal & offline
+                      </p>
+                      <p>Ketik kata atau frasa untuk menemukan lokasi kemunculannya di buku ini.</p>
+                    </div>
+                  ) : null}
+                </div>
+              )}
 
               {/* TAB 3: Visual & Reading Settings */}
               {activeSidebarTab === 'settings' && (
