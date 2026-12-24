@@ -8,6 +8,26 @@ export type PageTurnAnimation = 'curl' | 'slide' | 'fade' | 'none';
 
 export type PdfDarkModeStyle = 'ambient' | 'invert';
 
+export type ReadingMode = 'paginated' | 'two-page' | 'scroll';
+
+export type PdfFitMode = 'fit-page' | 'fit-width' | 'custom';
+
+export type PdfCropMode = 'off' | 'auto' | 'manual';
+
+export interface CropInsets {
+  top: number; // 0..0.35 relative to original page height
+  right: number; // 0..0.35 relative to original page width
+  bottom: number; // 0..0.35 relative to original page height
+  left: number; // 0..0.35 relative to original page width
+}
+
+export interface BookReadingPreferences {
+  readingMode?: ReadingMode;
+  pdfFitMode?: PdfFitMode;
+  pdfCropMode?: PdfCropMode;
+  manualCropInsets?: CropInsets;
+}
+
 export interface Book {
   id: string;
   title: string;
@@ -19,6 +39,7 @@ export interface Book {
   totalLocations: number; // total pages for PDF or chapters/sections for EPUB
   currentLocation: string | number; // page number (PDF) or CFI string (EPUB)
   readingProgress: number; // 0 to 100 percentage
+  preferences?: BookReadingPreferences;
   createdAt: number;
   lastReadAt: number;
 }

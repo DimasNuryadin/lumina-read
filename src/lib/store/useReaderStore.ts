@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { updateBookPreferences } from '@/lib/db';
 import type {
   ReaderSettings,
   ReaderTheme,
@@ -10,7 +11,18 @@ import type {
   Annotation,
   NavigationRequest,
   NavigationTarget,
+  ReadingMode,
+  PdfFitMode,
+  PdfCropMode,
+  CropInsets,
 } from '@/types/book';
+
+export const DEFAULT_CROP_INSETS: CropInsets = {
+  top: 0,
+  right: 0,
+  bottom: 0,
+  left: 0,
+};
 
 interface ReaderStoreState {
   // User settings (persisted)
@@ -40,8 +52,17 @@ interface ReaderStoreState {
   activeSidebarTab: 'toc' | 'bookmarks' | 'annotations' | 'search' | 'settings';
   isControlsVisible: boolean;
   preSearchLocation: NavigationTarget | null;
+  readingMode: ReadingMode;
+  pdfFitMode: PdfFitMode;
+  pdfCropMode: PdfCropMode;
+  manualCropInsets: CropInsets;
 
   setActiveBook: (book: Book | null) => void;
+  setReadingMode: (mode: ReadingMode) => void;
+  setPdfFitMode: (mode: PdfFitMode) => void;
+  setPdfCropMode: (mode: PdfCropMode) => void;
+  setManualCropInsets: (insets: CropInsets) => void;
+  resetPdfCrop: () => void;
   setCurrentPage: (page: number) => void;
   setTotalPages: (pages: number) => void;
   setCurrentCfi: (cfi: string | null) => void;
@@ -88,11 +109,28 @@ export const useReaderStore = create<ReaderStoreState>()(
       setPdfDarkModeStyle: (pdfDarkModeStyle) =>
         set((state) => ({ settings: { ...state.settings, pdfDarkModeStyle } })),
       toggleTwoPageSpread: () =>
-        set((state) => ({
-          settings: { ...state.settings, twoPageSpread: !state.settings.twoPageSpread },
-        })),
+        set((state) => {
+          const nextSpread = !state.settings.twoPageSpread;
+          const nextMode: ReadingMode = nextSpread ? 'two-page' : 'paginated';
+          if (state.activeBook) {
+            updateBookPreferences(state.activeBook.id, { readingMode: nextMode }).catch(() => {});
+          }
+          return {
+            settings: { ...state.settings, twoPageSpread: nextSpread },
+            readingMode: nextMode,
+          };
+        }),
       setTwoPageSpread: (twoPageSpread) =>
-        set((state) => ({ settings: { ...state.settings, twoPageSpread } })),
+        set((state) => {
+          const nextMode: ReadingMode = twoPageSpread ? 'two-page' : 'paginated';
+          if (state.activeBook) {
+            updateBookPreferences(state.activeBook.id, { readingMode: nextMode }).catch(() => {});
+          }
+          return {
+            settings: { ...state.settings, twoPageSpread },
+            readingMode: nextMode,
+          };
+        }),
       toggleSoundEffects: () =>
         set((state) => ({
           settings: { ...state.settings, soundEffects: !state.settings.soundEffects },
@@ -121,29 +159,97 @@ export const useReaderStore = create<ReaderStoreState>()(
       isCurrentPdfPageScanned: false,
       navigationRequest: null,
       preSearchLocation: null,
+      readingMode: 'paginated',
+      pdfFitMode: 'fit-page',
+      pdfCropMode: 'off',
+      manualCropInsets: DEFAULT_CROP_INSETS,
       isSidebarOpen: false,
       activeSidebarTab: 'toc',
       isControlsVisible: true,
 
       setActiveBook: (activeBook) =>
-        set({
-          activeBook,
-          currentPage:
-            typeof activeBook?.currentLocation === 'number' && activeBook.currentLocation > 0
-              ? activeBook.currentLocation
-              : 1,
-          totalPages: activeBook?.totalLocations || 1,
-          currentCfi:
-            typeof activeBook?.currentLocation === 'string' && activeBook.currentLocation.length > 0
-              ? activeBook.currentLocation
-              : null,
-          currentChapterTitle: null,
-          annotations: [],
-          isCurrentPdfPageScanned: false,
-          navigationRequest: null,
-          preSearchLocation: null,
-          isSidebarOpen: false,
-          isControlsVisible: true,
+        set((state) => {
+          const prefs = activeBook?.preferences;
+          const resolvedMode: ReadingMode =
+            prefs?.readingMode ?? (state.settings.twoPageSpread ? 'two-page' : 'paginated');
+          return {
+            activeBook,
+            currentPage:
+              typeof activeBook?.currentLocation === 'number' && activeBook.currentLocation > 0
+                ? activeBook.currentLocation
+                : 1,
+            totalPages: activeBook?.totalLocations || 1,
+            currentCfi:
+              typeof activeBook?.currentLocation === 'string' && activeBook.currentLocation.length > 0
+                ? activeBook.currentLocation
+                : null,
+            currentChapterTitle: null,
+            annotations: [],
+            isCurrentPdfPageScanned: false,
+            navigationRequest: null,
+            preSearchLocation: null,
+            readingMode: resolvedMode,
+            pdfFitMode: prefs?.pdfFitMode ?? 'fit-page',
+            pdfCropMode: prefs?.pdfCropMode ?? 'off',
+            manualCropInsets: prefs?.manualCropInsets ?? DEFAULT_CROP_INSETS,
+            settings: {
+              ...state.settings,
+              twoPageSpread: resolvedMode === 'two-page',
+            },
+            isSidebarOpen: false,
+            isControlsVisible: true,
+          };
+        }),
+      setReadingMode: (readingMode) =>
+        set((state) => {
+          if (state.activeBook) {
+            updateBookPreferences(state.activeBook.id, { readingMode }).catch(() => {});
+          }
+          return {
+            readingMode,
+            settings: {
+              ...state.settings,
+              twoPageSpread: readingMode === 'two-page',
+            },
+          };
+        }),
+      setPdfFitMode: (pdfFitMode) =>
+        set((state) => {
+          if (state.activeBook) {
+            updateBookPreferences(state.activeBook.id, { pdfFitMode }).catch(() => {});
+          }
+          return { pdfFitMode };
+        }),
+      setPdfCropMode: (pdfCropMode) =>
+        set((state) => {
+          if (state.activeBook) {
+            updateBookPreferences(state.activeBook.id, { pdfCropMode }).catch(() => {});
+          }
+          return { pdfCropMode };
+        }),
+      setManualCropInsets: (manualCropInsets) =>
+        set((state) => {
+          const nextMode: PdfCropMode = 'manual';
+          if (state.activeBook) {
+            updateBookPreferences(state.activeBook.id, {
+              pdfCropMode: nextMode,
+              manualCropInsets,
+            }).catch(() => {});
+          }
+          return { pdfCropMode: nextMode, manualCropInsets };
+        }),
+      resetPdfCrop: () =>
+        set((state) => {
+          if (state.activeBook) {
+            updateBookPreferences(state.activeBook.id, {
+              pdfCropMode: 'off',
+              manualCropInsets: DEFAULT_CROP_INSETS,
+            }).catch(() => {});
+          }
+          return {
+            pdfCropMode: 'off',
+            manualCropInsets: DEFAULT_CROP_INSETS,
+          };
         }),
       setCurrentPage: (currentPage) => set({ currentPage }),
       setTotalPages: (totalPages) => set({ totalPages }),

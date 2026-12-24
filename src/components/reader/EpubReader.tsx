@@ -137,6 +137,7 @@ export default function EpubReader({
 
   const {
     settings,
+    readingMode,
     setCurrentCfi,
     setCurrentChapterTitle,
     annotations,
@@ -146,7 +147,11 @@ export default function EpubReader({
     isControlsVisible,
   } = useReaderStore();
 
-  const initialTwoPageSpreadRef = useRef<boolean>(settings.twoPageSpread);
+  const initialReadingModeRef = useRef(readingMode);
+  const activeFlowRef = useRef<'paginated' | 'scrolled-doc'>(
+    readingMode === 'scroll' ? 'scrolled-doc' : 'paginated'
+  );
+  const [renditionVersion, setRenditionVersion] = useState<number>(0);
 
   useEffect(() => {
     onTocLoadedRef.current = onTocLoaded;
@@ -209,6 +214,83 @@ export default function EpubReader({
     applyStylesRef.current = applyStyles;
   }, [applyStyles]);
 
+  const mountRendition = useCallback(
+    async (
+      epubBook: EpubBookInstance,
+      flowMode: 'paginated' | 'scrolled-doc',
+      spreadMode: 'always' | 'none',
+      isCancelled: () => boolean
+    ) => {
+      if (!viewerRef.current) return;
+
+      const rendition = epubBook.renderTo(viewerRef.current, {
+        width: '100%',
+        height: '100%',
+        spread: flowMode === 'scrolled-doc' ? 'none' : spreadMode,
+        flow: flowMode,
+      });
+
+      renditionRef.current = rendition;
+      activeFlowRef.current = flowMode;
+      appliedHighlightCfisRef.current.clear();
+
+      const startLocation = latestCfiRef.current ?? undefined;
+
+      await rendition.display(startLocation);
+      if (isCancelled()) return;
+
+      setIsLoading(false);
+      applyStylesRef.current();
+      setRenditionVersion((v) => v + 1);
+
+      rendition.on('relocated', (location) => {
+        if (isCancelled()) return;
+        const cfi = location?.start?.cfi;
+        if (!cfi) return;
+
+        latestCfiRef.current = cfi;
+        setCurrentCfi(cfi);
+
+        const chapterLabel = findChapterLabelByHref(
+          tocItemsRef.current,
+          location?.start?.href
+        );
+        currentChapterRef.current = chapterLabel;
+        setCurrentChapterTitle(chapterLabel);
+
+        let progress = latestProgressRef.current;
+        if (locationsReadyRef.current && epubBook.locations.total > 0) {
+          progress = Math.round(epubBook.locations.percentageFromCfi(cfi) * 100);
+          latestProgressRef.current = progress;
+          setCurrentProgress(progress);
+        }
+
+        onLocationChangeRef.current?.(progress, cfi);
+        updateBookProgress(book.id, progress, cfi);
+      });
+
+      rendition.on('selected', async (cfiRange, contents) => {
+        if (isCancelled() || !cfiRange) return;
+        let quote = contents?.window?.getSelection()?.toString().trim() || '';
+        if (!quote && epubBook.getRange) {
+          try {
+            const range = await epubBook.getRange(cfiRange);
+            quote = range?.toString().trim() || '';
+          } catch {
+            // ignore
+          }
+        }
+        if (!quote) return;
+
+        setSelectionDraft({
+          cfiRange,
+          quote,
+        });
+      });
+    },
+    [book.id, setCurrentCfi, setCurrentChapterTitle]
+  );
+
   // Initialize EPUB only when book identity/data changes (never on theme/font/settings changes)
   useEffect(() => {
     let isMounted = true;
@@ -258,69 +340,13 @@ export default function EpubReader({
             console.debug('EPUB TOC loading skipped:', err);
           });
 
-        if (viewerRef.current) {
-          const rendition = epubBook.renderTo(viewerRef.current, {
-            width: '100%',
-            height: '100%',
-            spread: initialTwoPageSpreadRef.current ? 'always' : 'none',
-            flow: 'paginated',
-          });
+        const initMode = initialReadingModeRef.current;
+        const initFlow: 'paginated' | 'scrolled-doc' =
+          initMode === 'scroll' ? 'scrolled-doc' : 'paginated';
+        const initSpread: 'always' | 'none' =
+          initMode === 'two-page' ? 'always' : 'none';
 
-          renditionRef.current = rendition;
-
-          const startLocation = latestCfiRef.current ?? undefined;
-
-          await rendition.display(startLocation);
-          if (isMounted) {
-            setIsLoading(false);
-            applyStylesRef.current();
-          }
-
-          rendition.on('relocated', (location) => {
-            if (!isMounted) return;
-            const cfi = location?.start?.cfi;
-            if (!cfi) return;
-
-            latestCfiRef.current = cfi;
-            setCurrentCfi(cfi);
-
-            const chapterLabel = findChapterLabelByHref(
-              tocItemsRef.current,
-              location?.start?.href
-            );
-            currentChapterRef.current = chapterLabel;
-            setCurrentChapterTitle(chapterLabel);
-
-            let progress = latestProgressRef.current;
-            if (locationsReadyRef.current && epubBook.locations.total > 0) {
-              progress = Math.round(epubBook.locations.percentageFromCfi(cfi) * 100);
-              latestProgressRef.current = progress;
-              setCurrentProgress(progress);
-            }
-
-            onLocationChangeRef.current?.(progress, cfi);
-            updateBookProgress(book.id, progress, cfi);
-          });
-
-          rendition.on('selected', async (cfiRange, contents) => {
-            if (!isMounted || !cfiRange) return;
-            let quote = contents?.window?.getSelection()?.toString().trim() || '';
-            if (!quote && epubBook.getRange) {
-              try {
-                const range = await epubBook.getRange(cfiRange);
-                quote = range?.toString().trim() || '';
-              } catch {
-                // ignore
-              }
-            }
-            if (!quote) return;
-
-            setSelectionDraft({
-              cfiRange,
-              quote,
-            });
-          });
-        }
+        await mountRendition(epubBook, initFlow, initSpread, () => !isMounted);
       } catch (err) {
         console.error('Failed to initialize EPUB reader:', err);
         if (isMounted) setIsLoading(false);
@@ -348,7 +374,7 @@ export default function EpubReader({
         bookInstanceRef.current = null;
       }
     };
-  }, [book.id, book.fileData, book.currentLocation, book.readingProgress, setCurrentCfi, setCurrentChapterTitle]);
+  }, [book.id, book.fileData, book.currentLocation, book.readingProgress, mountRendition]);
 
   // Load saved EPUB annotations from Dexie
   useEffect(() => {
@@ -421,7 +447,7 @@ export default function EpubReader({
         console.debug('Failed to render EPUB highlight:', e);
       }
     }
-  }, [annotations, isLoading, settings.theme]);
+  }, [annotations, isLoading, settings.theme, renditionVersion]);
 
   const handleSaveEpubAnnotation = async (color: HighlightColor, note?: string) => {
     if (!selectionDraft) return;
@@ -470,17 +496,43 @@ export default function EpubReader({
     applyStyles();
   }, [applyStyles]);
 
-  // Update spread mode without reloading EPUB
+  // Update reading mode (paginated / two-page / continuous scroll) without reloading EPUB file
   useEffect(() => {
-    if (renditionRef.current) {
+    const epubBook = bookInstanceRef.current;
+    const rendition = renditionRef.current;
+    if (!epubBook || !rendition || isLoading) return;
+
+    const desiredFlow: 'paginated' | 'scrolled-doc' =
+      readingMode === 'scroll' ? 'scrolled-doc' : 'paginated';
+    const desiredSpread: 'always' | 'none' =
+      readingMode === 'two-page' ? 'always' : 'none';
+
+    if (activeFlowRef.current === desiredFlow) {
       try {
-        renditionRef.current.spread(settings.twoPageSpread ? 'always' : 'none');
+        rendition.spread(desiredSpread);
         applyStylesRef.current();
       } catch (e) {
         console.debug('Failed to update EPUB spread mode:', e);
       }
+      return;
     }
-  }, [settings.twoPageSpread]);
+
+    let cancelled = false;
+    try {
+      rendition.destroy();
+    } catch {
+      // ignore
+    }
+    renditionRef.current = null;
+
+    mountRendition(epubBook, desiredFlow, desiredSpread, () => cancelled).catch((e) => {
+      console.debug('Failed to switch EPUB flow mode:', e);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [readingMode, isLoading, mountRendition]);
 
   // Handle unified navigation requests (TOC, Bookmarks, and future Search)
   useEffect(() => {

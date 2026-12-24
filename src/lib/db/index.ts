@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import type { Annotation, Book, Bookmark } from '@/types/book';
+import type { Annotation, Book, Bookmark, BookReadingPreferences } from '@/types/book';
 
 export class LuminaDatabase extends Dexie {
   books!: Table<Book, string>;
@@ -55,6 +55,20 @@ export async function updateBookProgress(
     readingProgress: Math.min(100, Math.max(0, Math.round(progress))),
     currentLocation: location,
     lastReadAt: Date.now(),
+  });
+}
+
+export async function updateBookPreferences(
+  id: string,
+  preferences: BookReadingPreferences
+): Promise<void> {
+  const existing = await db.books.get(id);
+  if (!existing) return;
+  await db.books.update(id, {
+    preferences: {
+      ...existing.preferences,
+      ...preferences,
+    },
   });
 }
 
