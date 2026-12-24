@@ -1,4 +1,5 @@
 import { computeBlobSha256 } from '@/lib/backup/hash';
+import { loadCbzArchive, readCbzPageBlob } from './cbzParser';
 import { decodeTxtBytes, paginateTxtContent } from './txtParser';
 import type { Book, BookFormat } from '@/types/book';
 
@@ -228,6 +229,47 @@ export async function parseTxtFile(
 }
 
 /**
+ * Extract CBZ comic archive with natural page ordering and first-page cover thumbnail
+ */
+export async function parseCbzFile(
+  file: File
+): Promise<Omit<Book, 'id' | 'createdAt' | 'lastReadAt' | 'readingProgress'>> {
+  const { zip, entries } = await loadCbzArchive(file);
+  const title = file.name.replace(/\.cbz$/i, '');
+  const author = 'Komik CBZ';
+
+  let coverUrl: string | undefined;
+  try {
+    const firstBlob = await readCbzPageBlob(zip, entries[0]);
+    if (typeof FileReader !== 'undefined') {
+      coverUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+        reader.onerror = () => reject(new Error('Cover read failed'));
+        reader.readAsDataURL(firstBlob);
+      });
+    }
+  } catch {
+    coverUrl = undefined;
+  }
+
+  if (!coverUrl) {
+    coverUrl = generateFallbackCover(title, author, 'cbz');
+  }
+
+  return {
+    title,
+    author,
+    format: 'cbz',
+    fileData: file,
+    coverUrl,
+    fileSize: file.size,
+    totalLocations: entries.length,
+    currentLocation: 1,
+  };
+}
+
+/**
  * Unified file parser
  */
 export async function parseBookFile(file: File): Promise<Book> {
@@ -240,8 +282,10 @@ export async function parseBookFile(file: File): Promise<Book> {
     parsed = await parseEpubFile(file);
   } else if (extension === 'txt') {
     parsed = await parseTxtFile(file);
+  } else if (extension === 'cbz') {
+    parsed = await parseCbzFile(file);
   } else {
-    throw new Error(`Format file tidak didukung: .${extension}. Harap gunakan file PDF, EPUB, atau TXT.`);
+    throw new Error(`Format file tidak didukung: .${extension}. Harap gunakan file PDF, EPUB, TXT, atau CBZ.`);
   }
 
   const [now, contentHash] = await Promise.all([

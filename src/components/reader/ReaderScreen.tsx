@@ -61,6 +61,21 @@ const TxtReader = dynamic(() => import('./TxtReader'), {
   ),
 });
 
+const CbzReader = dynamic(() => import('./CbzReader'), {
+  ssr: false,
+  loading: () => (
+    <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
+      <div
+        className="w-10 h-10 border-3 border-t-transparent rounded-full animate-spin"
+        style={{ borderColor: 'var(--accent)', borderTopColor: 'transparent' }}
+      />
+      <p className="text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>
+        Menyiapkan komik CBZ...
+      </p>
+    </div>
+  ),
+});
+
 interface ReaderScreenProps {
   book: Book;
   initialNavigation?: NavigationTarget | null;
@@ -194,10 +209,10 @@ export default function ReaderScreen({
     (href: string) => {
       if (book.format === 'epub') {
         requestNavigation({ format: 'epub', target: href });
-      } else if (book.format === 'txt') {
+      } else if (book.format === 'txt' || book.format === 'cbz') {
         const page = parseInt(href, 10);
         if (Number.isFinite(page) && page >= 1) {
-          requestNavigation({ format: 'txt', page });
+          requestNavigation({ format: book.format, page });
         }
       }
     },
@@ -235,6 +250,13 @@ export default function ReaderScreen({
           />
         ) : book.format === 'txt' ? (
           <TxtReader
+            book={book}
+            onTocLoaded={setToc}
+            onPageChange={handleProgressUpdate}
+            onRegisterSearch={handleRegisterSearch}
+          />
+        ) : book.format === 'cbz' ? (
+          <CbzReader
             book={book}
             onTocLoaded={setToc}
             onPageChange={handleProgressUpdate}

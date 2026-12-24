@@ -262,7 +262,7 @@ export default function ReaderToolbar({
       await removeBookmark(currentBookmark.id);
       goeyToast.info('Bookmark Dihapus', {
         description:
-          book.format === 'pdf' || book.format === 'txt'
+          book.format === 'pdf' || book.format === 'txt' || book.format === 'cbz'
             ? `Tanda halaman ${currentPage} telah dihapus.`
             : `Penanda "${currentBookmark.title}" telah dihapus.`,
       });
@@ -275,9 +275,11 @@ export default function ReaderToolbar({
       }
 
       const location =
-        book.format === 'pdf' || book.format === 'txt' ? currentPage : (currentCfi as string);
+        book.format === 'pdf' || book.format === 'txt' || book.format === 'cbz'
+          ? currentPage
+          : (currentCfi as string);
       const title =
-        book.format === 'pdf' || book.format === 'txt'
+        book.format === 'pdf' || book.format === 'txt' || book.format === 'cbz'
           ? `Halaman ${currentPage}`
           : currentChapterTitle || 'Penanda EPUB';
 
@@ -1220,7 +1222,7 @@ export default function ReaderToolbar({
                       })}
                     </div>
                   ) : hasSearched && !isSearching ? (
-                    !searchHasText && book.format === 'pdf' ? (
+                    !searchHasText && (book.format === 'pdf' || book.format === 'cbz') ? (
                       <div
                         role="status"
                         className="p-4 rounded-xl border text-center space-y-2"
@@ -1232,10 +1234,14 @@ export default function ReaderToolbar({
                       >
                         <AlertCircle className="w-6 h-6 mx-auto text-amber-500" />
                         <p className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
-                          PDF hasil pindai tidak memiliki lapisan teks
+                          {book.format === 'cbz'
+                            ? 'Komik CBZ berbasis gambar tidak memiliki lapisan teks'
+                            : 'PDF hasil pindai tidak memiliki lapisan teks'}
                         </p>
                         <p className="text-xs">
-                          Pencarian teks tidak tersedia untuk dokumen hasil pindai tanpa lapisan teks.
+                          {book.format === 'cbz'
+                            ? 'Pencarian kata kunci tidak tersedia pada halaman gambar komik CBZ tanpa OCR.'
+                            : 'Pencarian teks tidak tersedia untuk dokumen hasil pindai tanpa lapisan teks.'}
                         </p>
                       </div>
                     ) : (
