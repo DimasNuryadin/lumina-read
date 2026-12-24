@@ -59,8 +59,11 @@ interface ReaderStoreState {
   pdfCropMode: PdfCropMode;
   manualCropInsets: CropInsets;
   positionHistory: ReadingPositionEntry[];
+  isPdfReflow: boolean;
 
   setActiveBook: (book: Book | null) => void;
+  setPdfReflow: (enabled: boolean) => void;
+  togglePdfReflow: () => void;
   recordPositionHistory: (entry?: Partial<Omit<ReadingPositionEntry, 'id' | 'timestamp'>>) => void;
   setReadingMode: (mode: ReadingMode) => void;
   setPdfFitMode: (mode: PdfFitMode) => void;
@@ -168,6 +171,9 @@ export const useReaderStore = create<ReaderStoreState>()(
       pdfCropMode: 'off',
       manualCropInsets: DEFAULT_CROP_INSETS,
       positionHistory: [],
+      isPdfReflow: false,
+      setPdfReflow: (isPdfReflow) => set({ isPdfReflow }),
+      togglePdfReflow: () => set((state) => ({ isPdfReflow: !state.isPdfReflow })),
       isSidebarOpen: false,
       activeSidebarTab: 'toc',
       isControlsVisible: true,
@@ -198,6 +204,7 @@ export const useReaderStore = create<ReaderStoreState>()(
             pdfCropMode: prefs?.pdfCropMode ?? 'off',
             manualCropInsets: prefs?.manualCropInsets ?? DEFAULT_CROP_INSETS,
             positionHistory: activeBook?.positionHistory ?? [],
+            isPdfReflow: false,
             settings: {
               ...state.settings,
               twoPageSpread: resolvedMode === 'two-page',

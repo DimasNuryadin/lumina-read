@@ -30,6 +30,8 @@ import {
 import { useReaderStore } from '@/lib/store/useReaderStore';
 import { playPageTurnSound } from '@/lib/audio/soundEffects';
 import SelectionPopover from './SelectionPopover';
+import { buildReflowParagraphs, type PdfReflowResult } from '@/lib/reader/pdfReflow';
+import { isEditableTarget } from '@/lib/reader/shortcuts';
 import PdfScrollPage from './PdfScrollPage';
 import RealisticBookStage, { type RealisticBookStageHandle } from './RealisticBookStage';
 import { goeyToast } from 'goey-toast';
@@ -101,6 +103,8 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
     color?: HighlightColor;
     note?: string;
   } | null>(null);
+  const [reflowData, setReflowData] = useState<PdfReflowResult | null>(null);
+  const [reflowLoading, setReflowLoading] = useState<boolean>(false);
 
   // Jump to Page Popover State
   const [isJumpOpen, setIsJumpOpen] = useState<boolean>(false);
@@ -126,6 +130,8 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
     setPdfFitMode,
     pdfCropMode,
     manualCropInsets,
+    isPdfReflow,
+    setPdfReflow,
   } = useReaderStore();
 
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -833,6 +839,8 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
         return;
       }
 
+      if (isEditableTarget(e.target)) return;
+
       if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
         e.preventDefault();
         handleNextPage();
@@ -847,6 +855,41 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleNextPage, handlePrevPage, isJumpOpen, settings.zenMode, toggleZenMode]);
+
+  // Extract reflowable paragraphs for current PDF page when Reflow Mode is active (L3c)
+  useEffect(() => {
+    if (!isPdfReflow || !pdfDocRef.current || isLoading) return;
+    let cancelled = false;
+    setReflowLoading(true);
+    const run = async () => {
+      try {
+        const doc = pdfDocRef.current;
+        if (!doc) return;
+        const page = await doc.getPage(currentPage);
+        const textContent = await page.getTextContent();
+        if (cancelled) return;
+        const result = buildReflowParagraphs(
+          textContent.items as Array<{ str?: string; transform?: number[]; hasEOL?: boolean }>
+        );
+        setReflowData(result);
+      } catch {
+        if (!cancelled) {
+          setReflowData({
+            paragraphs: [],
+            hasExtractableText: false,
+            isLikelyComplexLayout: false,
+          });
+        }
+      } finally {
+        if (!cancelled) setReflowLoading(false);
+      }
+    };
+    void run();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isPdfReflow, currentPage, isLoading]);
 
   const getThemeFilter = () => {
     if (settings.theme === 'sepia') {
@@ -1155,7 +1198,75 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
           isLoading ? 'opacity-0' : 'opacity-100 transition-opacity duration-200'
         }`}
       >
-        {isScrollMode ? (
+        {isPdfReflow ? (
+          <div className="w-full max-w-2xl mx-auto px-4 sm:px-8 py-6">
+            <div
+              className="rounded-2xl border p-4 sm:p-6 shadow-sm space-y-4"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                borderColor: 'var(--border-color)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
+                <div>
+                  <span className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
+                    Mode Reflow Teks · Halaman {currentPage} / {totalPages}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPdfReflow(false)}
+                  aria-label="Kembali ke Tampilan Halaman Asli"
+                  className="px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
+                  style={{ borderColor: 'var(--border-color)' }}
+                >
+                  Kembali ke Tampilan Halaman Asli
+                </button>
+              </div>
+
+              {reflowLoading ? (
+                <p className="text-sm py-8 text-center" style={{ color: 'var(--text-secondary)' }}>
+                  Menyusun ulang teks halaman...
+                </p>
+              ) : !reflowData?.hasExtractableText ? (
+                <div className="p-4 rounded-xl border text-xs space-y-2" style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-color)' }}>
+                  <p className="font-bold">Halaman ini tidak memiliki lapisan teks yang dapat di-reflow.</p>
+                  <p style={{ color: 'var(--text-secondary)' }}>
+                    Halaman tampak berupa pindaian atau gambar. Gunakan Tampilan Halaman Asli untuk membaca dokumen ini.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {reflowData.isLikelyComplexLayout && (
+                    <div className="p-3 rounded-xl border text-xs" style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}>
+                      Halaman ini memiliki tata letak kompleks (tabel/multi-kolom). Jika susunan teks kurang rapi, kembali ke Tampilan Halaman Asli.
+                    </div>
+                  )}
+                  <div
+                    className={`space-y-4 select-text ${
+                      settings.fontFamily === 'serif'
+                        ? 'font-editorial'
+                        : settings.fontFamily === 'mono'
+                        ? 'font-mono'
+                        : 'font-sans'
+                    }`}
+                    style={{
+                      fontSize: `${settings.fontSize}px`,
+                      lineHeight: settings.lineHeight,
+                    }}
+                  >
+                    {reflowData.paragraphs.map((para, idx) => (
+                      <p key={idx} className="leading-relaxed">
+                        {para}
+                      </p>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        ) : isScrollMode ? (
           (() => {
             const visibleSet = new Set(getVisibleScrollWindow(currentPage, totalPages, 2));
             return (
