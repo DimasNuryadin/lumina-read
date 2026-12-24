@@ -6,6 +6,7 @@ import {
   type PdfSearchableDoc,
 } from '@/lib/reader/search';
 import { decodeTxtBytes, paginateTxtContent, searchTxtPages } from '@/lib/parsers/txtParser';
+import { parseMobiBytes } from '@/lib/parsers/mobiParser';
 
 /**
  * Searches inside an active book's binary file (PDF or EPUB) on demand.
@@ -61,9 +62,12 @@ export async function searchActiveBookFile(
     }
   }
 
-  if (book.format === 'txt') {
+  if (book.format === 'txt' || book.format === 'mobi') {
     const bytes = new Uint8Array(await book.fileData.arrayBuffer());
-    const pages = paginateTxtContent(decodeTxtBytes(bytes));
+    const pages =
+      book.format === 'mobi'
+        ? parseMobiBytes(bytes, book.title).pages
+        : paginateTxtContent(decodeTxtBytes(bytes));
     const outcome = await searchTxtPages(pages, query, { signal: effectiveSignal });
     return outcome.results;
   }

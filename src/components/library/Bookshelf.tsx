@@ -165,9 +165,9 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
     if (!files || files.length === 0) return;
     const file = files[0];
     const ext = file.name.split('.').pop()?.toLowerCase();
-    if (ext !== 'pdf' && ext !== 'epub' && ext !== 'txt' && ext !== 'cbz') {
+    if (ext !== 'pdf' && ext !== 'epub' && ext !== 'txt' && ext !== 'cbz' && ext !== 'mobi') {
       goeyToast.error('Format Tidak Didukung', {
-        description: 'Pilih file PDF, EPUB, TXT, atau CBZ dari perangkat Anda.',
+        description: 'Pilih file PDF, EPUB, TXT, CBZ, atau MOBI dari perangkat Anda.',
       });
       return;
     }
@@ -348,7 +348,7 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
       <input
         ref={quickFileInputRef}
         type="file"
-        accept=".pdf,.epub,.txt,.cbz,application/pdf,application/epub+zip,application/x-epub+zip,text/plain,application/vnd.comicbook+zip"
+        accept=".pdf,.epub,.txt,.cbz,.mobi,application/pdf,application/epub+zip,application/x-epub+zip,text/plain,application/vnd.comicbook+zip,application/x-mobipocket-ebook"
         className="hidden"
         onChange={(e) => handleQuickAddFile(e.target.files)}
       />

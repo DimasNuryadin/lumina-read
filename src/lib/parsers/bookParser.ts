@@ -1,5 +1,6 @@
 import { computeBlobSha256 } from '@/lib/backup/hash';
 import { loadCbzArchive, readCbzPageBlob } from './cbzParser';
+import { parseMobiBytes } from './mobiParser';
 import { decodeTxtBytes, paginateTxtContent } from './txtParser';
 import type { Book, BookFormat } from '@/types/book';
 
@@ -270,6 +271,30 @@ export async function parseCbzFile(
 }
 
 /**
+ * Extract DRM-free MOBI e-book metadata, optional cover, and paginated text
+ */
+export async function parseMobiFile(
+  file: File
+): Promise<Omit<Book, 'id' | 'createdAt' | 'lastReadAt' | 'readingProgress'>> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const fallbackTitle = file.name.replace(/\.mobi$/i, '');
+  const parsed = parseMobiBytes(bytes, fallbackTitle);
+  const coverUrl =
+    parsed.coverDataUrl || generateFallbackCover(parsed.title, parsed.author, 'mobi');
+
+  return {
+    title: parsed.title,
+    author: parsed.author,
+    format: 'mobi',
+    fileData: file,
+    coverUrl,
+    fileSize: file.size,
+    totalLocations: parsed.pages.length,
+    currentLocation: 1,
+  };
+}
+
+/**
  * Unified file parser
  */
 export async function parseBookFile(file: File): Promise<Book> {
@@ -284,8 +309,10 @@ export async function parseBookFile(file: File): Promise<Book> {
     parsed = await parseTxtFile(file);
   } else if (extension === 'cbz') {
     parsed = await parseCbzFile(file);
+  } else if (extension === 'mobi') {
+    parsed = await parseMobiFile(file);
   } else {
-    throw new Error(`Format file tidak didukung: .${extension}. Harap gunakan file PDF, EPUB, TXT, atau CBZ.`);
+    throw new Error(`Format file tidak didukung: .${extension}. Harap gunakan file PDF, EPUB, TXT, CBZ, atau MOBI.`);
   }
 
   const [now, contentHash] = await Promise.all([
