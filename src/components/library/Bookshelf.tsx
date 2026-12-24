@@ -5,6 +5,7 @@ import type { Book, Collection, CollectionKind } from '@/types/book';
 import BookCard from './BookCard';
 import DropzoneUploader from './DropzoneUploader';
 import BackupModal from './BackupModal';
+import FeedbackModal from './FeedbackModal';
 import { createDemoBook } from '@/lib/demo/sampleBook';
 import { parseBookFile } from '@/lib/parsers/bookParser';
 import {
@@ -51,6 +52,7 @@ import {
   Tag,
   Trash2,
   X,
+  MessageSquare,
 } from 'lucide-react';
 
 interface BookshelfProps {
@@ -72,6 +74,7 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
   const [isOffline, setIsOffline] = useState<boolean>(false);
   const [isStandalone, setIsStandalone] = useState<boolean>(false);
   const [isBackupModalOpen, setIsBackupModalOpen] = useState<boolean>(false);
+  const [isFeedbackModalOpen, setIsFeedbackModalOpen] = useState<boolean>(false);
   const [storageStatus, setStorageStatus] = useState<StorageStatus | null>(null);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [trashedBooks, setTrashedBooks] = useState<Book[]>([]);
@@ -388,6 +391,22 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
 
           {/* Right Actions */}
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsFeedbackModalOpen(true)}
+              title="Pusat Masukan & Voting"
+              aria-label="Pusat Masukan & Voting"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all active:scale-95 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--bg-subtle)',
+                borderColor: 'var(--border-color)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <MessageSquare className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+              <span className="hidden md:inline">Masukan</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setIsBackupModalOpen(true)}
@@ -990,6 +1009,11 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
           refreshLibraryMeta();
           onRefreshBooks();
         }}
+      />
+
+      <FeedbackModal
+        isOpen={isFeedbackModalOpen}
+        onClose={() => setIsFeedbackModalOpen(false)}
       />
 
       {/* Explicit Confirmation Dialog for Permanent Deletion */}
