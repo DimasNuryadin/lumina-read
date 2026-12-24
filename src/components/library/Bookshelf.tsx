@@ -4,9 +4,15 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import type { Book } from '@/types/book';
 import BookCard from './BookCard';
 import DropzoneUploader from './DropzoneUploader';
+import BackupModal from './BackupModal';
 import { createDemoBook } from '@/lib/demo/sampleBook';
 import { parseBookFile } from '@/lib/parsers/bookParser';
-import { saveBook, deleteBook, updateBookProgress } from '@/lib/db';
+import {
+  saveBook,
+  deleteBook,
+  updateBookProgress,
+  findBookByContentHash,
+} from '@/lib/db';
 import { useReaderStore } from '@/lib/store/useReaderStore';
 import { goeyToast } from 'goey-toast';
 import {
@@ -22,6 +28,7 @@ import {
   Download,
   WifiOff,
   ArrowRight,
+  Archive,
 } from 'lucide-react';
 
 interface BookshelfProps {
@@ -42,6 +49,7 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isOffline, setIsOffline] = useState<boolean>(false);
   const [isStandalone, setIsStandalone] = useState<boolean>(false);
+  const [isBackupModalOpen, setIsBackupModalOpen] = useState<boolean>(false);
 
   const quickFileInputRef = useRef<HTMLInputElement>(null);
   const { settings, setTheme } = useReaderStore();
@@ -104,6 +112,16 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
     }
     try {
       const parsed = await parseBookFile(file);
+      const duplicate = parsed.contentHash
+        ? await findBookByContentHash(parsed.contentHash)
+        : undefined;
+      if (duplicate) {
+        onOpenBook(duplicate);
+        goeyToast.info('Membuka Buku yang Sudah Ada', {
+          description: `"${duplicate.title}" sudah tersimpan dengan isi file identik.`,
+        });
+        return;
+      }
       await saveBook(parsed);
       onRefreshBooks();
       onOpenBook(parsed);
@@ -255,6 +273,22 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
 
           {/* Right Actions */}
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsBackupModalOpen(true)}
+              title="Backup & Pulihkan Lokal"
+              aria-label="Backup & Pulihkan Lokal"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all active:scale-95 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--bg-subtle)',
+                borderColor: 'var(--border-color)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <Archive className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+              <span className="hidden md:inline">Backup</span>
+            </button>
+
             {!isStandalone && (
               <button
                 onClick={handleInstallPwa}
@@ -605,6 +639,11 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
         <Plus className="w-4 h-4" />
         <span>Buka File</span>
       </button>
+      <BackupModal
+        isOpen={isBackupModalOpen}
+        onClose={() => setIsBackupModalOpen(false)}
+        onRestored={onRefreshBooks}
+      />
     </div>
   );
 }

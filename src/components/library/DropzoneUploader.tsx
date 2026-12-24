@@ -3,7 +3,7 @@
 import React, { useState, useRef } from 'react';
 import { UploadCloud, FolderOpen, FileText } from 'lucide-react';
 import { parseBookFile } from '@/lib/parsers/bookParser';
-import { saveBook } from '@/lib/db';
+import { findBookByContentHash, saveBook } from '@/lib/db';
 import { goeyToast } from 'goey-toast';
 import type { Book } from '@/types/book';
 
@@ -38,6 +38,15 @@ export default function DropzoneUploader({ onBookAdded, compact = false }: Dropz
       try {
         setStatusMessage(`Memproses ${file.name}...`);
         const parsedBook = await parseBookFile(file);
+        const duplicate = parsedBook.contentHash
+          ? await findBookByContentHash(parsedBook.contentHash)
+          : undefined;
+        if (duplicate) {
+          goeyToast.info('Buku Sudah Ada', {
+            description: `"${duplicate.title}" memiliki isi file yang identik dan tidak diduplikasi.`,
+          });
+          continue;
+        }
         await saveBook(parsedBook);
         onBookAdded(parsedBook);
         goeyToast.success('Buku Ditambahkan', {

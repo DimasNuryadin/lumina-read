@@ -36,6 +36,7 @@ export interface Book {
   fileData: Blob;
   coverUrl?: string; // Data URL thumbnail
   fileSize: number; // in bytes
+  contentHash?: string; // SHA-256 hex digest of original file binary
   totalLocations: number; // total pages for PDF or chapters/sections for EPUB
   currentLocation: string | number; // page number (PDF) or CFI string (EPUB)
   readingProgress: number; // 0 to 100 percentage
