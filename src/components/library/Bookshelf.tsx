@@ -35,6 +35,7 @@ import {
   type StorageStatus,
 } from '@/lib/backup/storageQuota';
 import { useReaderStore } from '@/lib/store/useReaderStore';
+import { COLOR_THEMES, resolveColorTheme } from '@/lib/theme/colorThemes';
 import { goeyToast } from 'goey-toast';
 import {
   BookOpen,
@@ -60,6 +61,9 @@ import {
   BarChart3,
   Cloud,
   Bot,
+  ChevronDown,
+  Palette,
+  Check,
 } from 'lucide-react';
 
 interface BookshelfProps {
@@ -86,6 +90,8 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
   const [isKnowledgeModalOpen, setIsKnowledgeModalOpen] = useState<boolean>(false);
   const [isDriveSyncModalOpen, setIsDriveSyncModalOpen] = useState<boolean>(false);
   const [isAiSettingsOpen, setIsAiSettingsOpen] = useState<boolean>(false);
+  const [isMoreMenuOpen, setIsMoreMenuOpen] = useState<boolean>(false);
+  const [isThemeMenuOpen, setIsThemeMenuOpen] = useState<boolean>(false);
   const [storageStatus, setStorageStatus] = useState<StorageStatus | null>(null);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [trashedBooks, setTrashedBooks] = useState<Book[]>([]);
@@ -119,7 +125,33 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
   }, [books]);
 
   const quickFileInputRef = useRef<HTMLInputElement>(null);
-  const { settings, setTheme } = useReaderStore();
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+  const themeMenuRef = useRef<HTMLDivElement>(null);
+  const { settings, setTheme, setColorTheme } = useReaderStore();
+
+  useEffect(() => {
+    if (!isMoreMenuOpen && !isThemeMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setIsMoreMenuOpen(false);
+      }
+      if (themeMenuRef.current && !themeMenuRef.current.contains(e.target as Node)) {
+        setIsThemeMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsMoreMenuOpen(false);
+        setIsThemeMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isMoreMenuOpen, isThemeMenuOpen]);
 
   // Track online/offline & PWA installability
   useEffect(() => {
@@ -345,6 +377,7 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
   return (
     <div
       data-theme={settings.theme}
+      data-accent={resolveColorTheme(settings.colorTheme)}
       className="min-h-screen pb-24 sm:pb-12 transition-colors duration-200"
       style={{
         backgroundColor: 'var(--bg-page)',
@@ -359,216 +392,361 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
         onChange={(e) => handleQuickAddFile(e.target.files)}
       />
 
-      {/* Crisp Editorial Header */}
+      {/* Crisp Minimalist Header */}
       <header
         className="sticky top-0 z-30 backdrop-blur-md border-b transition-colors"
         style={{
-          backgroundColor: 'color-mix(in srgb, var(--bg-surface) 85%, transparent)',
+          backgroundColor: 'color-mix(in srgb, var(--bg-surface) 88%, transparent)',
           borderColor: 'var(--border-subtle)',
         }}
       >
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-3">
-          {/* Brand & Compact Collection Status */}
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+          {/* Brand */}
+          <div className="flex items-center gap-2.5 shrink-0">
             <div
-              className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 shadow-xs"
+              className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 shadow-xs"
               style={{
                 backgroundColor: 'var(--accent)',
                 color: '#ffffff',
               }}
             >
-              <Library className="w-4 h-4" />
+              <Library className="w-3.5 h-3.5" />
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="font-editorial text-lg sm:text-xl font-bold tracking-tight truncate">
-                  LuminaRead
-                </span>
-                {isOffline && (
-                  <span
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold"
-                    style={{
-                      backgroundColor: 'var(--accent-bg)',
-                      color: 'var(--accent-text)',
-                    }}
-                  >
-                    <WifiOff className="w-3 h-3" />
-                    Offline
-                  </span>
-                )}
-              </div>
-            </div>
+            <span className="font-editorial text-lg font-bold tracking-tight whitespace-nowrap">
+              LuminaRead
+            </span>
+            {isOffline && (
+              <span
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-semibold whitespace-nowrap"
+                style={{
+                  backgroundColor: 'var(--accent-bg)',
+                  color: 'var(--accent-text)',
+                }}
+              >
+                <WifiOff className="w-3 h-3" />
+                Offline
+              </span>
+            )}
           </div>
 
-          {/* Right Actions */}
-          <div className="flex items-center gap-2">
+          {/* Primary Navigation (Desktop) */}
+          <nav aria-label="Navigasi Perpustakaan" className="hidden lg:flex items-center gap-1">
             <button
               type="button"
               onClick={() => setIsKnowledgeModalOpen(true)}
               title="Perpustakaan Pengetahuan & Pencarian Lintas Buku"
-              aria-label="Perpustakaan Pengetahuan"
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all active:scale-95 cursor-pointer"
-              style={{
-                backgroundColor: 'var(--bg-subtle)',
-                borderColor: 'var(--border-color)',
-                color: 'var(--text-primary)',
-              }}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+              style={{ color: 'var(--text-secondary)' }}
             >
-              <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-              <span className="hidden md:inline">Pengetahuan</span>
+              <Sparkles className="w-3.5 h-3.5 opacity-75" />
+              <span>Pengetahuan</span>
             </button>
 
             <button
               type="button"
               onClick={() => setIsStatsModalOpen(true)}
               title="Statistik Membaca"
-              aria-label="Statistik Membaca"
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all active:scale-95 cursor-pointer"
-              style={{
-                backgroundColor: 'var(--bg-subtle)',
-                borderColor: 'var(--border-color)',
-                color: 'var(--text-primary)',
-              }}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+              style={{ color: 'var(--text-secondary)' }}
             >
-              <BarChart3 className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-              <span className="hidden md:inline">Statistik</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsFeedbackModalOpen(true)}
-              title="Pusat Masukan & Voting"
-              aria-label="Pusat Masukan & Voting"
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all active:scale-95 cursor-pointer"
-              style={{
-                backgroundColor: 'var(--bg-subtle)',
-                borderColor: 'var(--border-color)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              <MessageSquare className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-              <span className="hidden md:inline">Masukan</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsAiSettingsOpen(true)}
-              title="Pengaturan Asisten AI (Opsional)"
-              aria-label="Pengaturan Asisten AI"
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all active:scale-95 cursor-pointer"
-              style={{
-                backgroundColor: 'var(--bg-subtle)',
-                borderColor: 'var(--border-color)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              <Bot className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-              <span className="hidden lg:inline">AI</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsDriveSyncModalOpen(true)}
-              title="Sinkronisasi Google Drive"
-              aria-label="Sinkronisasi Google Drive"
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all active:scale-95 cursor-pointer"
-              style={{
-                backgroundColor: 'var(--bg-subtle)',
-                borderColor: 'var(--border-color)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              <Cloud className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-              <span className="hidden md:inline">Sinkron</span>
+              <BarChart3 className="w-3.5 h-3.5 opacity-75" />
+              <span>Statistik</span>
             </button>
 
             <button
               type="button"
               onClick={() => setIsBackupModalOpen(true)}
               title="Backup & Pulihkan Lokal"
-              aria-label="Backup & Pulihkan Lokal"
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all active:scale-95 cursor-pointer"
-              style={{
-                backgroundColor: 'var(--bg-subtle)',
-                borderColor: 'var(--border-color)',
-                color: 'var(--text-primary)',
-              }}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+              style={{ color: 'var(--text-secondary)' }}
             >
-              <Archive className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-              <span className="hidden md:inline">Backup</span>
+              <Archive className="w-3.5 h-3.5 opacity-75" />
+              <span>Backup</span>
             </button>
+          </nav>
 
-            {!isStandalone && (
+          {/* Right Utility & Primary CTA */}
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Consolidated Tools Dropdown */}
+            <div className="relative" ref={moreMenuRef}>
               <button
-                onClick={handleInstallPwa}
-                title="Pasang sebagai Aplikasi Offline (PWA)"
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all active:scale-95"
+                type="button"
+                onClick={() => setIsMoreMenuOpen((prev) => !prev)}
+                aria-expanded={isMoreMenuOpen}
+                aria-haspopup="menu"
+                aria-label="Alat dan Pengaturan Lainnya"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border whitespace-nowrap transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
                 style={{
-                  backgroundColor: 'var(--bg-subtle)',
-                  borderColor: 'var(--border-color)',
+                  backgroundColor: isMoreMenuOpen ? 'var(--bg-subtle)' : 'transparent',
+                  borderColor: 'var(--border-subtle)',
                   color: 'var(--text-primary)',
                 }}
               >
-                <Download className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-                <span className="hidden md:inline">Install App</span>
+                <SlidersHorizontal className="w-3.5 h-3.5 opacity-75" />
+                <span className="hidden sm:inline">Alat</span>
+                <ChevronDown
+                  className={`w-3 h-3 opacity-60 transition-transform ${
+                    isMoreMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
-            )}
 
-            <button
-              onClick={() => handleLoadDemo()}
-              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all active:scale-95"
-              style={{
-                backgroundColor: 'var(--bg-subtle)',
-                borderColor: 'var(--border-color)',
-                color: 'var(--text-secondary)',
-              }}
-            >
-              <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-              <span>Demo</span>
-            </button>
+              {isMoreMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Menu Alat"
+                  className="absolute right-0 mt-1.5 w-60 rounded-xl border p-1.5 shadow-lg z-50"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-color)',
+                  }}
+                >
+                  {/* Primary items shown inside menu on < lg screens */}
+                  <div className="lg:hidden space-y-0.5 pb-1.5 mb-1.5 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsMoreMenuOpen(false);
+                        setIsKnowledgeModalOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                      style={{ color: 'var(--text-primary)' }}
+                    >
+                      <Sparkles className="w-3.5 h-3.5 opacity-75" />
+                      <span>Perpustakaan Pengetahuan</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsMoreMenuOpen(false);
+                        setIsStatsModalOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                      style={{ color: 'var(--text-primary)' }}
+                    >
+                      <BarChart3 className="w-3.5 h-3.5 opacity-75" />
+                      <span>Statistik Membaca</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsMoreMenuOpen(false);
+                        setIsBackupModalOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                      style={{ color: 'var(--text-primary)' }}
+                    >
+                      <Archive className="w-3.5 h-3.5 opacity-75" />
+                      <span>Backup & Pulihkan Lokal</span>
+                    </button>
+                  </div>
 
+                  {/* Secondary Tools */}
+                  <div className="space-y-0.5">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsMoreMenuOpen(false);
+                        setIsDriveSyncModalOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                      style={{ color: 'var(--text-primary)' }}
+                    >
+                      <Cloud className="w-3.5 h-3.5 opacity-75" />
+                      <span>Sinkronisasi Google Drive</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsMoreMenuOpen(false);
+                        setIsAiSettingsOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                      style={{ color: 'var(--text-primary)' }}
+                    >
+                      <Bot className="w-3.5 h-3.5 opacity-75" />
+                      <span>Pengaturan Asisten AI</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsMoreMenuOpen(false);
+                        setIsFeedbackModalOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                      style={{ color: 'var(--text-primary)' }}
+                    >
+                      <MessageSquare className="w-3.5 h-3.5 opacity-75" />
+                      <span>Pusat Masukan & Voting</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setIsMoreMenuOpen(false);
+                        handleLoadDemo();
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                      style={{ color: 'var(--text-primary)' }}
+                    >
+                      <BookOpen className="w-3.5 h-3.5 opacity-75" />
+                      <span>Muat Buku Demo</span>
+                    </button>
+
+                    {!isStandalone && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setIsMoreMenuOpen(false);
+                          handleInstallPwa();
+                        }}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-left transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                        style={{ color: 'var(--text-primary)' }}
+                      >
+                        <Download className="w-3.5 h-3.5 opacity-75" />
+                        <span>Pasang Aplikasi (PWA)</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Single Primary CTA */}
             <button
+              type="button"
               onClick={() => quickFileInputRef.current?.click()}
-              className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white shadow-xs transition-all active:scale-95"
+              aria-label="Tambah Buku"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold text-white whitespace-nowrap shrink-0 shadow-xs transition-all active:scale-95 cursor-pointer"
               style={{ backgroundColor: 'var(--accent)' }}
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Tambah Buku</span>
+              <span className="hidden sm:inline">Tambah Buku</span>
             </button>
 
-            {/* Segmented Theme Switcher */}
+            {/* Color Theme Picker Popover */}
+            <div className="relative" ref={themeMenuRef}>
+              <button
+                type="button"
+                onClick={() => setIsThemeMenuOpen((prev) => !prev)}
+                aria-expanded={isThemeMenuOpen}
+                aria-haspopup="menu"
+                aria-label="Ubah Tema Warna"
+                title="Ubah Tema Warna"
+                className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg border text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer shrink-0"
+                style={{
+                  backgroundColor: isThemeMenuOpen ? 'var(--bg-subtle)' : 'transparent',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <span
+                  className="w-3 h-3 rounded-full shrink-0 border border-black/15 dark:border-white/25"
+                  style={{
+                    backgroundColor:
+                      COLOR_THEMES.find((c) => c.id === resolveColorTheme(settings.colorTheme))?.swatch ??
+                      'var(--accent)',
+                  }}
+                />
+                <Palette className="w-3.5 h-3.5 opacity-75 hidden sm:block" />
+              </button>
+
+              {isThemeMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Pilihan Tema Warna"
+                  className="absolute right-0 mt-1.5 w-52 rounded-xl border p-2 shadow-lg z-50 space-y-1.5"
+                  style={{
+                    backgroundColor: 'var(--bg-surface-elevated)',
+                    borderColor: 'var(--border-color)',
+                  }}
+                >
+                  <p
+                    className="px-1.5 pt-0.5 text-[10px] font-mono font-semibold uppercase tracking-wider"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    Tema Warna
+                  </p>
+                  <div className="grid grid-cols-1 gap-0.5">
+                    {COLOR_THEMES.map((ct) => {
+                      const active = resolveColorTheme(settings.colorTheme) === ct.id;
+                      return (
+                        <button
+                          key={ct.id}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setColorTheme(ct.id);
+                            setIsThemeMenuOpen(false);
+                          }}
+                          className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                          style={{
+                            backgroundColor: active ? 'var(--accent-bg)' : 'transparent',
+                            color: active ? 'var(--accent-text)' : 'var(--text-primary)',
+                          }}
+                        >
+                          <span className="flex items-center gap-2">
+                            <span
+                              className="w-3 h-3 rounded-full shrink-0 border border-black/15 dark:border-white/25"
+                              style={{ backgroundColor: ct.swatch }}
+                            />
+                            <span>{ct.label}</span>
+                          </span>
+                          {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Compact Segmented Theme Switcher */}
             <div
-              className="flex items-center p-0.5 rounded-lg border"
+              className="flex items-center p-0.5 rounded-lg border shrink-0"
               style={{
                 backgroundColor: 'var(--bg-subtle)',
-                borderColor: 'var(--border-color)',
+                borderColor: 'var(--border-subtle)',
               }}
             >
               <button
+                type="button"
                 onClick={() => setTheme('light')}
                 title="Light"
                 aria-label="Tema Terang"
-                className={`p-1.5 rounded-md transition-all ${
+                className={`p-1.5 rounded-md transition-all cursor-pointer ${
                   settings.theme === 'light' ? 'bg-white shadow-xs text-amber-700' : 'opacity-55 hover:opacity-100'
                 }`}
               >
                 <Sun className="w-3.5 h-3.5" />
               </button>
               <button
+                type="button"
                 onClick={() => setTheme('sepia')}
                 title="Sepia"
                 aria-label="Tema Sepia"
-                className={`p-1.5 rounded-md transition-all ${
+                className={`p-1.5 rounded-md transition-all cursor-pointer ${
                   settings.theme === 'sepia' ? 'bg-[#EFE6D0] shadow-xs text-amber-900' : 'opacity-55 hover:opacity-100'
                 }`}
               >
                 <Coffee className="w-3.5 h-3.5" />
               </button>
               <button
+                type="button"
                 onClick={() => setTheme('dark')}
                 title="Midnight Dark"
                 aria-label="Tema Gelap"
-                className={`p-1.5 rounded-md transition-all ${
+                className={`p-1.5 rounded-md transition-all cursor-pointer ${
                   settings.theme === 'dark' ? 'bg-zinc-800 shadow-xs text-amber-400' : 'opacity-55 hover:opacity-100'
                 }`}
               >
@@ -595,7 +773,7 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
 
             {/* Compact Monospace Stats Strip */}
             <div
-              className="flex items-center gap-3 px-3 py-1.5 rounded-lg border text-[11px] font-mono tabular-nums"
+              className="flex flex-wrap items-center gap-2.5 px-3 py-1.5 rounded-lg border text-[11px] font-mono tabular-nums"
               style={{
                 backgroundColor: 'var(--bg-surface)',
                 borderColor: 'var(--border-color)',
@@ -613,11 +791,22 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
               <span>
                 <strong className="text-emerald-600 dark:text-emerald-400">{completedBooks}</strong> Tamat
               </span>
+              {storageStatus && storageStatus.level === 'normal' && (
+                <>
+                  <span style={{ color: 'var(--border-color)' }}>|</span>
+                  <span className="inline-flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
+                    <HardDrive className="w-3 h-3" style={{ color: 'var(--accent)' }} />
+                    {storageStatus.quotaAvailable && storageStatus.usagePercent !== null
+                      ? `${formatBytes(storageStatus.usedBytes)} (${storageStatus.usagePercent}%)`
+                      : formatBytes(storageStatus.libraryBytes)}
+                  </span>
+                </>
+              )}
             </div>
           </div>
 
-          {/* Local Storage Capacity Indicator & Low-Space Warning (L1b) */}
-          {storageStatus && (
+          {/* Low-Space Warning Banner (only shown when storage is warning/critical) */}
+          {storageStatus && storageStatus.level !== 'normal' && (
             <div
               className="rounded-xl border p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               style={{
@@ -638,21 +827,15 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
               <div className="flex-1 min-w-0 space-y-1.5">
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-bold flex items-center gap-1.5" style={{ color: 'var(--text-primary)' }}>
-                    {storageStatus.level === 'normal' ? (
-                      <HardDrive className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
-                    ) : (
-                      <AlertTriangle
-                        className={`w-3.5 h-3.5 shrink-0 ${
-                          storageStatus.level === 'critical' ? 'text-red-500' : 'text-amber-500'
-                        }`}
-                      />
-                    )}
+                    <AlertTriangle
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        storageStatus.level === 'critical' ? 'text-red-500' : 'text-amber-500'
+                      }`}
+                    />
                     <span>
                       {storageStatus.level === 'critical'
                         ? 'Penyimpanan Hampir Penuh!'
-                        : storageStatus.level === 'warning'
-                        ? 'Ruang Penyimpanan Menipis'
-                        : 'Kapasitas Penyimpanan Lokal'}
+                        : 'Ruang Penyimpanan Menipis'}
                     </span>
                   </span>
                   <span className="font-mono text-[11px]" style={{ color: 'var(--text-secondary)' }}>
@@ -669,21 +852,15 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
                       style={{
                         width: `${storageStatus.usagePercent}%`,
                         backgroundColor:
-                          storageStatus.level === 'critical'
-                            ? '#EF4444'
-                            : storageStatus.level === 'warning'
-                            ? '#F59E0B'
-                            : 'var(--accent)',
+                          storageStatus.level === 'critical' ? '#EF4444' : '#F59E0B',
                       }}
                     />
                   </div>
                 )}
 
-                {storageStatus.level !== 'normal' && (
-                  <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-                    {STORAGE_FULL_GUIDANCE}
-                  </p>
-                )}
+                <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                  {STORAGE_FULL_GUIDANCE}
+                </p>
               </div>
 
               <button

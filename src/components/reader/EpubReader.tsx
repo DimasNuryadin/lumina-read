@@ -697,19 +697,10 @@ export default function EpubReader({
                       ? '#F5EEDB'
                       : settings.theme === 'dark'
                       ? '#101012'
-                      : '#FAF9F6',
+                      : '#FAF4E4',
                   borderColor: 'var(--border-color)',
                 }}
-              >
-                {/* Ribbon Bookmark Accent */}
-                <div
-                  aria-hidden="true"
-                  className="absolute top-0 right-8 w-4 h-8 z-20 pointer-events-none shadow-sm rounded-b-xs"
-                  style={{
-                    backgroundColor: 'var(--accent)',
-                  }}
-                />
-              </div>
+              />
             </RealisticBookStage>
           </div>
         )}

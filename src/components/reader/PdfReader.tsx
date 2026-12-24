@@ -60,6 +60,7 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const pendingScrollRatioRef = useRef<{ x: number; y: number } | null>(null);
+  const currentPageRef = useRef<number>(1);
   const leftCanvasRef = useRef<HTMLCanvasElement>(null);
   const rightCanvasRef = useRef<HTMLCanvasElement>(null);
   const leftTextLayerRef = useRef<HTMLDivElement>(null);
@@ -211,10 +212,10 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
         const rawViewport = firstPage.getViewport({ scale: 1.0 });
         const availableHeight = Math.max(320, window.innerHeight - (settings.zenMode ? 36 : 150));
         const availableWidth = Math.max(
-          280,
-          window.innerWidth - (window.innerWidth < 640 ? 28 : 136)
+          260,
+          window.innerWidth - (window.innerWidth < 640 ? 58 : 148)
         );
-        const activeCrop = cropOverride ?? getCropBoxForPage(currentPage);
+        const activeCrop = cropOverride ?? getCropBoxForPage(currentPageRef.current);
 
         const nextScale = computePdfViewportScale(
           rawViewport.width,
@@ -230,7 +231,7 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
         console.debug('Failed to auto-fit PDF scale:', e);
       }
     },
-    [settings.zenMode, pdfFitMode, getCropBoxForPage, currentPage]
+    [settings.zenMode, pdfFitMode, getCropBoxForPage]
   );
 
   // Load PDF Document (only when book changes)
@@ -694,6 +695,7 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
 
   // Store and Progress Syncing
   useEffect(() => {
+    currentPageRef.current = currentPage;
     if (isLoading) return;
 
     setStoreCurrentPage(currentPage);
@@ -715,6 +717,19 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
 
       if (settings.soundEffects && !opts?.silent && !isScrollMode) {
         playPageTurnSound();
+      }
+
+      // Preserve current zoomed scroll position across page turns
+      const stage = stageRef.current;
+      if (stage && !isScrollMode && (stage.scrollWidth > stage.clientWidth + 4 || stage.scrollHeight > stage.clientHeight + 4)) {
+        pendingScrollRatioRef.current = {
+          x: stage.scrollWidth > stage.clientWidth
+            ? (stage.scrollLeft + stage.clientWidth / 2) / stage.scrollWidth
+            : 0.5,
+          y: stage.scrollHeight > stage.clientHeight
+            ? (stage.scrollTop + stage.clientHeight / 2) / stage.scrollHeight
+            : 0.5,
+        };
       }
 
       // Immediately change state to allow rapid clicking
@@ -1358,26 +1373,23 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
 
             return (
               <div className="relative">
-                {/* Book Paper */}
+                {/* Book Paper (warm ivory paper gradient matching LuminaRead-Book.html) */}
                 <div
                   style={{
                     width: isCropped ? `${frameW}px` : undefined,
                     height: isCropped ? `${frameH}px` : undefined,
                     filter: getThemeFilter(),
-                    backgroundColor: '#FFFFFF',
+                    background:
+                      settings.theme === 'dark'
+                        ? '#14171f'
+                        : settings.theme === 'sepia'
+                        ? 'linear-gradient(90deg,#d1c1a2,#f1e6cf 2%,#e0d1b4 3%,#f3e9d2 6%,#fff9e8 22%,#f9f0da 98%,#eddfc2)'
+                        : 'linear-gradient(90deg,#e6e3dc,#f7f5f0 2%,#ece9e2 3%,#faf9f6 7%,#ffffff 22%,#fcfbf8 98%,#f2efe9)',
                   }}
-                  className="relative rounded-md overflow-hidden border border-black/10 dark:border-white/10"
+                  className="relative rounded-[2px_5px_5px_2px] overflow-hidden"
                 >
-                  {/* Ribbon Bookmark Accent (Top Right) */}
-                  <div
-                    className="absolute top-0 right-8 w-3.5 h-7 z-20 pointer-events-none shadow-sm rounded-b-xs"
-                    style={{
-                      backgroundColor: 'var(--accent)',
-                    }}
-                  />
-
                   {/* Book Spine crease shadow on left */}
-                  <div className="absolute inset-y-0 left-0 w-5 pointer-events-none bg-gradient-to-r from-black/20 via-black/5 to-transparent z-10" />
+                  <div className="absolute inset-y-0 left-0 w-5 pointer-events-none bg-gradient-to-r from-black/15 via-black/5 to-transparent z-10" />
 
                   {/* Canvas + Highlight Overlay + Aligned TextLayer */}
                   <div
@@ -1392,7 +1404,13 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
                     onMouseUp={() => handleTextSelectionCheck(currentPage, leftTextLayerRef.current)}
                     onTouchEnd={() => handleTextSelectionCheck(currentPage, leftTextLayerRef.current)}
                   >
-                    <canvas ref={leftCanvasRef} className="block cursor-pointer" />
+                    <canvas
+                      ref={leftCanvasRef}
+                      className="block cursor-pointer"
+                      style={{
+                        mixBlendMode: settings.theme === 'dark' ? 'normal' : 'multiply',
+                      }}
+                    />
                     {renderHighlightLayer(currentPage)}
                     <div ref={leftTextLayerRef} className="pdf-text-layer absolute inset-0 select-text z-[15]" />
                   </div>
@@ -1457,15 +1475,17 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
             </div>
 
             {/* RIGHT PAGE */}
-            <div className="relative rounded-r-md overflow-hidden border-y border-r border-black/10 dark:border-white/10 bg-white min-w-[200px] flex items-center justify-center">
-              {/* Ribbon Bookmark Accent (Top Right) */}
-              <div
-                className="absolute top-0 right-8 w-3.5 h-7 z-20 pointer-events-none shadow-sm rounded-b-xs"
-                style={{
-                  backgroundColor: 'var(--accent)',
-                }}
-              />
-
+            <div
+              className="relative rounded-r-md overflow-hidden border-y border-r border-black/10 dark:border-white/10 min-w-[200px] flex items-center justify-center"
+              style={{
+                background:
+                  settings.theme === 'dark'
+                    ? '#14171f'
+                    : settings.theme === 'sepia'
+                    ? 'linear-gradient(90deg,#f3e9d2,#fff9e8 15%,#f9f0da 98%,#eddfc2)'
+                    : 'linear-gradient(90deg,#f5f3ee,#ffffff 15%,#fcfbf8 98%,#f2efe9)',
+              }}
+            >
               {/* Right page inner spine shadow (left side of right page) */}
               <div className="absolute inset-y-0 left-0 w-8 pointer-events-none bg-gradient-to-r from-black/20 via-black/5 to-transparent z-10" />
 

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="id">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LuminaRead · Rumah di Ujung Rel</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#162a26;color:#f7efd9;font:14px system-ui,sans-serif}
+main{display:flex;align-items:center;flex-direction:column;justify-content:center;min-height:100vh;min-height:100svh;padding:16px 0;gap:clamp(14px,3vh,28px);background:radial-gradient(ellipse at 50% 30%,#38504a,#152924 88%);overflow:hidden}
+header,nav,.progress{display:flex;align-items:center;width:min(92vw,488px);justify-content:space-between}
+header b{font:normal 22px Georgia,serif;letter-spacing:-.65px;display:flex;align-items:center;gap:10px}
+header b svg{color:#e3c185}
+button{color:inherit;background:none;font:inherit;border:1px solid #d8e3cf44;border-radius:32px;cursor:pointer;min-height:44px;min-width:44px;display:flex;align-items:center;justify-content:center;gap:7px;touch-action:manipulation}
+button:hover{background:#ffffff0c}button:focus-visible,input:focus-visible{outline:2px solid #f2c47d;outline-offset:3px}
+#sound{font-size:12px;padding:0 14px}
+#sound[aria-pressed=true] .off,#sound[aria-pressed=false] .on{display:none}
+#book{width:min(89vw,48svh,456px);min-width:min(89vw,307px);aspect-ratio:.69;position:relative;container-type:inline-size;touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none;cursor:grab}
+#book:active{cursor:grabbing}
+#book:before{content:"";position:absolute;inset:-5px -8px -8px;background:linear-gradient(90deg,#734027,#aa5d38 3%,#8f4b2a 7%,#864023 94%,#b26c43);border-radius:6px 9px 10px 5px;box-shadow:0 3px #42241a,0 16px 30px -7px #0008,0 5px 10px #0005,inset 0 0 2px #ffc893}
+#stack{position:absolute;inset:0 0 -4px;border-radius:4px 6px 8px 4px;background:repeating-linear-gradient(90deg,#c6b896 0,#f4e7ca 1px,#b7a98c 2px,#eadcbf 3px);box-shadow:inset 0 0 3px #58412999}
+#stack:after{content:"";position:absolute;inset:auto 2px 0;height:5px;background:repeating-linear-gradient(#a29982,#f9efd6 1px,#c0b08c 2px);border-radius:0 0 5px 4px}
+#sheets{position:absolute;left:var(--left,2px);right:var(--right,13px);top:0;bottom:0;border-radius:2px 5px 5px 2px;overflow:hidden;box-shadow:0 1px 3px #49341780}
+article,#over,#back,#shade,#ink{position:absolute;inset:0}
+article{background:linear-gradient(90deg,#d1c1a2,#f1e6cf 2%,#e0d1b4 3%,#f3e9d2 6%,#fff9e8 22%,#f9f0da 98%,#eddfc2);color:#382c20;padding:7.7cqw 8.6cqw 6cqw 10cqw;text-align:center;font:4.5cqw/1.49 Georgia,'Times New Roman',serif;overflow:hidden}
+article:after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.18;background:repeating-linear-gradient(14deg,#9e733308,#9e733308 .5px,transparent 1px,transparent 3px)}
+small{display:block;font:600 2.45cqw system-ui;letter-spacing:.22em;text-transform:uppercase;color:#78624c}
+.diamond{display:flex;align-items:center;justify-content:center;gap:2.4cqw;color:#9e572e;margin:7.2cqw 0 3.8cqw;font-size:3.3cqw}
+.diamond:before,.diamond:after{content:'';height:1px;background:#bb9163;width:9cqw}
+h1{font:normal 7.5cqw/1.08 Georgia,serif;letter-spacing:-.04em;margin:0 0 6cqw}
+p{text-align:left;margin:0 0 2.9cqw}p:first-of-type:first-letter{float:left;font-size:13.5cqw;line-height:.85;margin:1.25cqw 1.4cqw 0 0;color:#994a2e}
+.folio{position:absolute;bottom:5.4cqw;left:0;right:0;font-size:3.8cqw;color:#775735}
+#over,#back,#shade{display:none;pointer-events:none}
+#back{background:#f6edd5;overflow:hidden;transform-origin:0 0}
+#ink{opacity:.068}
+#back:after{content:"";position:absolute;inset:0;background:linear-gradient(var(--a,90deg),#bfab8900 calc(var(--f) - 85px),#af987842 calc(var(--f) - 42px),#fffefa99 calc(var(--f) - 16px),#a8906755 calc(var(--f) - 4px),#6b583e55 var(--f),transparent var(--f))}
+#shade{background:linear-gradient(var(--a,90deg),transparent var(--f),#36291555 var(--f),#674d3020 calc(var(--f) + 14px),transparent calc(var(--f) + 36px))}
+nav{gap:12px}.info{min-width:0;text-align:center;flex:1;font-variant-numeric:tabular-nums}.info div{font-size:12px;color:#ccdbd0;margin-bottom:2px}
+input{accent-color:#deb374;width:95%;height:20px;display:block;margin:0 auto;cursor:pointer}
+svg{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}button:disabled{opacity:.35;cursor:default}
+</style>
+<main>
+<header><b><svg width="27" height="26" viewBox="0 0 26 24"><path d="M2 5q6-1 11 3 5-4 11-3v14q-6-1-11 3-5-4-11-3ZM13 8v14M6 2l4 2M20 2l-4 2M13 1v3"/></svg>LuminaRead</b>
+<button id="sound" aria-pressed="true"><svg width="17" height="17" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="on" d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/><path class="off" d="m16 10 5 5m0-5-5 5"/></svg><span>Suara aktif</span></button></header>
+<div id="book" aria-label="Geser atau ketuk sisi kiri dan kanan buku">
+<div id="stack"></div><div id="sheets">
+<article id="under"></article><article id="over" aria-hidden="true"></article><div id="back" aria-hidden="true"><div id="ink"></div></div><div id="shade"></div>
+</div></div>
+<nav><button id="prev" aria-label="Halaman sebelumnya"><svg width="21" height="21" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+<div class="info"><div aria-live="polite" id="count"></div><input id="range" aria-label="Pilih halaman" type="range" min="1" value="1" max="6" step="1"></div>
+<button id="next" aria-label="Halaman berikutnya"><svg width="21" height="21" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></nav>
+</main>
+<script>
+const pages=[
+['Tiket Pulang','Kereta terakhir berhenti di stasiun kecil itu menjelang hujan. Dari balik kaca, aku melihat lampu teras rumah kami menyala.','Sudah tujuh tahun aku pergi. Ibu masih menyalakan lampu itu sebelum matahari terbenam.'],
+['Di Peron','Seorang lelaki tua melipat korannya ketika aku lewat. Ia menatap koperku, lalu menunjuk jalan setapak di belakang kios.','“Jembatannya sudah jadi,” katanya. “Sekarang kau bisa pulang tanpa memutar.”'],
+['Jembatan','Dulu kami menyeberang dengan perahu kayu yang ditarik seutas tali. Sekali waktu sepatuku jatuh ke sungai.','Ayah menggulung celananya, turun ke air, lalu pulang membawa dua sepatu yang berbeda warna.'],
+['Lampu Teras','Pintu rumah terbuka sedikit. Di meja teras ada dua gelas teh, satu masih mengepul dan satu lagi sudah dingin.','Aku meletakkan koper. Dari dapur terdengar bunyi sendok mengetuk bibir panci.'],
+['Sepasang Sepatu','Ibu muncul sambil mengusap tangan pada celemek. Pandangannya turun ke sepatuku yang basah.','“Lepas di situ saja,” katanya. “Yang sebelah kiri sudah lama menunggumu.”'],
+['Rumah','Di rak bawah, sepatu biruku kini menjadi pot. Dua helai daun tumbuh dari lubang talinya.','Aku tertawa. Ibu menarik kursi untukku, lalu hujan turun begitu deras hingga kami tak mendengar kereta pergi.']
+];
+const $=id=>document.getElementById(id), book=$('book'),sheets=$('sheets'),under=$('under'),over=$('over'),back=$('back'),shade=$('shade'),ink=$('ink'),sound=$('sound'),range=$('range');
+const clip=new Audio('data:audio/mpeg;base64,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'),reduce=matchMedia('(prefers-reduced-motion: reduce)');
+let idx=0,active=null,touch=null,frame=0,muted=false,stamp=-Infinity;
+const limit=v=>Math.min(1,Math.max(0,v));
+function content(i){let [title,p,q]=pages[i];return '<small>Rumah di Ujung Rel</small><div class="diamond">◆</div><h1>'+title+'</h1><p>'+p+'</p><p>'+q+'</p><div class="folio">— &nbsp; '+(i+1)+' &nbsp; —</div>'}
+function show(i){
+ cancelAnimationFrame(frame);idx=i;active=null;touch=null;
+ over.style.display=back.style.display=shade.style.display='none';under.innerHTML=content(i);
+ const left=2+Math.round(11*i/(pages.length-1));sheets.style.setProperty('--left',left+'px');sheets.style.setProperty('--right',15-left+'px');
+ $('count').textContent='Halaman '+(i+1)+' dari '+pages.length;range.value=i+1;$('prev').disabled=i===0;$('next').disabled=i===pages.length-1
+}
+function rustle(){
+ if(muted||performance.now()-stamp<190)return;stamp=performance.now();clip.currentTime=0;clip.volume=.65;clip.play().catch(()=>{})
+}
+function begin(dir,y){
+ const target=idx+dir;if(!pages[target]||active)return false;
+ active={dir,target,p:0,w:sheets.clientWidth,h:sheets.clientHeight,y};
+ if(!reduce.matches){
+   under.innerHTML=content(Math.max(idx,target));ink.innerHTML='<article>'+content(Math.min(idx,target))+'</article>';over.innerHTML=content(Math.min(idx,target));
+   over.style.display=back.style.display=shade.style.display='block';draw(0)
+ }return true
+}
+// Reflect the lifted sheet about the moving fold x = c + slope*y.
+function draw(p){
+ const a=active;a.p=p;if(reduce.matches)return;
+ const t=a.dir===1?p:1-p,w=a.w,h=a.h;
+ const slope=(.5-a.y)*.52*Math.sin(Math.PI*t),c=w*(1-t)-slope*h/2,m=(1-slope*slope)/(1+slope*slope),n=2*slope/(1+slope*slope);
+ const top=c+'px 0',bt=(c+slope*h)+'px 100%';
+ over.style.clipPath='polygon(0 0,'+top+','+bt+',0 100%)';
+ back.style.clipPath='polygon('+top+',100% 0,100% 100%,'+bt+')';
+ back.style.transform='matrix('+[-m,n,n,m,2*c/(1+slope*slope),-n*c].join(',')+')';
+ const angle=Math.atan(slope),cs=Math.cos(angle),sn=Math.sin(angle),mid=(w*cs+h*Math.abs(sn))/2;
+ shade.style.setProperty('--a',(90-angle*180/Math.PI)+'deg');shade.style.setProperty('--f',(mid+(.5-t)*w*cs)+'px');
+ back.style.setProperty('--a',(270-angle*180/Math.PI)+'deg');back.style.setProperty('--f',(mid-(.5-t)*w*cs)+'px');
+ shade.style.opacity=Math.min(1,Math.sin(t*Math.PI)*5)
+}
+function settle(ok){
+ if(!active)return;
+ const a=active,start=a.p,end=ok?1:0,duration=ok?Math.max(130,380*(1-start)):170,now=performance.now();
+ if(ok)rustle();
+ if(reduce.matches)return show(ok?a.target:idx);
+ function tick(time){
+  const r=limit((time-now)/duration);draw(start+(end-start)*(1-Math.pow(1-r,2)));
+  if(r<1)frame=requestAnimationFrame(tick);else show(ok?a.target:idx)
+ }frame=requestAnimationFrame(tick)
+}
+function turn(dir){if(!touch&&begin(dir,.87))settle(true)}
+book.onpointerdown=e=>{
+ if(e.button!==0)return;
+ if(!e.isPrimary){if(touch)show(idx);return}
+ if(active)return;
+ let b=book.getBoundingClientRect();touch={id:e.pointerId,x:e.clientX,y:e.clientY,level:limit((e.clientY-b.top)/b.height),w:b.width,side:e.clientX<b.left+b.width/2?-1:1,time:performance.now()};
+ book.setPointerCapture(e.pointerId)
+};
+book.onpointermove=e=>{
+ if(!touch||touch.id!==e.pointerId)return;
+ const dx=touch.x-e.clientX;
+ if(!active&&Math.abs(dx)>7&&Math.abs(dx)>Math.abs(e.clientY-touch.y))begin(Math.sign(dx),touch.level);
+ if(active)draw(limit(dx*active.dir/(touch.w*.92)))
+};
+book.onpointerup=e=>{
+ if(!touch||touch.id!==e.pointerId)return;
+ const q=touch;touch=null;
+ if(active){const speed=(q.x-e.clientX)*active.dir/Math.max(1,performance.now()-q.time);settle(active.p>.34||(active.p>.065&&speed>.5))}
+ else if(Math.hypot(e.clientX-q.x,e.clientY-q.y)<8)turn(q.side)
+};
+book.onpointercancel=()=>{if(touch)show(idx)};
+$('next').onclick=()=>turn(1);$('prev').onclick=()=>turn(-1);
+range.oninput=()=>show(+range.value-1);
+sound.onclick=()=>{muted=!muted;if(muted)clip.pause();sound.setAttribute('aria-pressed',String(!muted));sound.querySelector('span').textContent=muted?'Suara mati':'Suara aktif'};
+document.onkeydown=e=>{if(e.target===range)return;if(e.key==='ArrowRight')turn(1);if(e.key==='ArrowLeft')turn(-1)};
+window.onresize=()=>{if(active||touch)show(idx)};show(0)
+</script>
+</html>

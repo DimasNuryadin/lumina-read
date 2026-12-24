@@ -7,12 +7,22 @@ import { parseBookFile } from '@/lib/parsers/bookParser';
 import { goeyToast } from 'goey-toast';
 import Bookshelf from '@/components/library/Bookshelf';
 import ReaderScreen from '@/components/reader/ReaderScreen';
+import { useReaderStore } from '@/lib/store/useReaderStore';
+import { resolveColorTheme } from '@/lib/theme/colorThemes';
 
 export default function Home() {
   const [books, setBooks] = useState<Book[]>([]);
   const [activeBook, setActiveBook] = useState<Book | null>(null);
   const [initialNavigation, setInitialNavigation] = useState<NavigationTarget | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const theme = useReaderStore((s) => s.settings.theme);
+  const colorTheme = useReaderStore((s) => s.settings.colorTheme);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.theme = theme;
+    root.dataset.accent = resolveColorTheme(colorTheme);
+  }, [theme, colorTheme]);
 
   // Load books from IndexedDB
   const refreshBooks = useCallback(async () => {
