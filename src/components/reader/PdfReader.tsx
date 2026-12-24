@@ -1688,6 +1688,9 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
       {selectionDraft && (
         <SelectionPopover
           quote={selectionDraft.quote}
+          bookTitle={book.title}
+          author={book.author}
+          locationLabel={`Halaman ${selectionDraft.pageNumber}`}
           initialColor={selectionDraft.color}
           initialNote={selectionDraft.note}
           isEditingExisting={Boolean(selectionDraft.existingId)}
