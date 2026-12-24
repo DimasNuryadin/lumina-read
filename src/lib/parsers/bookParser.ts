@@ -1,3 +1,4 @@
+import { computeBlobSha256 } from '@/lib/backup/hash';
 import type { Book, BookFormat } from '@/types/book';
 
 // Helper to generate a UUID
@@ -215,10 +216,14 @@ export async function parseBookFile(file: File): Promise<Book> {
     throw new Error(`Format file tidak didukung: .${extension}. Harap gunakan file PDF atau EPUB.`);
   }
 
-  const now = Date.now();
+  const [now, contentHash] = await Promise.all([
+    Promise.resolve(Date.now()),
+    computeBlobSha256(file),
+  ]);
   return {
     ...parsed,
     id: generateUUID(),
+    contentHash,
     createdAt: now,
     lastReadAt: now,
     readingProgress: 0,

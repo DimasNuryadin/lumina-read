@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import { computeBlobSha256 } from '@/lib/backup/hash';
 import type { Annotation, Book, Bookmark, BookReadingPreferences } from '@/types/book';
 
 export class LuminaDatabase extends Dexie {
@@ -44,6 +45,25 @@ export async function getBookById(id: string): Promise<Book | undefined> {
 export async function saveBook(book: Book): Promise<string> {
   await db.books.put(book);
   return book.id;
+}
+
+/**
+ * Finds an existing book whose binary payload matches the given SHA-256 contentHash.
+ * Lazily computes and caches contentHash for legacy books that lack it.
+ */
+export async function findBookByContentHash(contentHash: string): Promise<Book | undefined> {
+  const all = await db.books.toArray();
+  for (const existing of all) {
+    let hash = existing.contentHash;
+    if (!hash && existing.fileData) {
+      hash = await computeBlobSha256(existing.fileData);
+      await db.books.update(existing.id, { contentHash: hash });
+    }
+    if (hash === contentHash) {
+      return { ...existing, contentHash: hash };
+    }
+  }
+  return undefined;
 }
 
 export async function updateBookProgress(
