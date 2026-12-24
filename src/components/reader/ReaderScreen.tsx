@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import type { Book, TableOfContentsItem } from '@/types/book';
 import type { BookSearchRunner } from '@/lib/reader/search';
+import { stopReaderSpeech } from '@/lib/reader/speech';
 import { useReaderStore } from '@/lib/store/useReaderStore';
 import ReaderToolbar from './ReaderToolbar';
 import confetti from 'canvas-confetti';
@@ -53,10 +54,12 @@ export default function ReaderScreen({ book, onBackToLibrary }: ReaderScreenProp
     searchRunnerRef.current = runner;
   }, []);
 
-  // Sync active book session in store and clean up on exit
+  // Sync active book session in store and clean up speech + session on exit or book switch
   useEffect(() => {
+    stopReaderSpeech();
     setActiveBook(book);
     return () => {
+      stopReaderSpeech();
       setActiveBook(null);
     };
   }, [book, setActiveBook]);
