@@ -31,6 +31,7 @@ import {
   findBookmarkAtCurrentLocation,
 } from '@/lib/reader/navigation';
 import { positionEntryToNavigationTarget } from '@/lib/reader/positionHistory';
+import { READER_SHORTCUTS_LIST, resolveReaderShortcut } from '@/lib/reader/shortcuts';
 import { goeyToast } from 'goey-toast';
 import {
   ArrowLeft,
@@ -58,6 +59,7 @@ import {
   Undo2,
   AlertCircle,
   History,
+  Keyboard,
 } from 'lucide-react';
 
 interface ReaderToolbarProps {
@@ -110,9 +112,12 @@ export default function ReaderToolbar({
     setSidebarOpen,
     activeSidebarTab,
     setActiveSidebarTab,
+    isPdfReflow,
+    togglePdfReflow,
   } = useReaderStore();
 
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
+  const [isShortcutHelpOpen, setIsShortcutHelpOpen] = useState<boolean>(false);
   const [annotationColorFilter, setAnnotationColorFilter] = useState<HighlightColor | 'all'>('all');
   const [annotationChapterFilter, setAnnotationChapterFilter] = useState<string>('all');
   const [editingAnnotationId, setEditingAnnotationId] = useState<string | null>(null);
@@ -319,6 +324,51 @@ export default function ReaderToolbar({
     }
   }, [settings.zenMode, setIsControlsVisible]);
 
+  // Global keyboard shortcuts for core reader actions (L3c)
+  useEffect(() => {
+    const handleShortcutKeyDown = (e: KeyboardEvent) => {
+      const action = resolveReaderShortcut(e);
+      if (!action) return;
+
+      if (action === 'escape') {
+        if (isShortcutHelpOpen) {
+          e.preventDefault();
+          setIsShortcutHelpOpen(false);
+          return;
+        }
+        if (isSidebarOpen) {
+          e.preventDefault();
+          setSidebarOpen(false);
+          return;
+        }
+        return;
+      }
+
+      e.preventDefault();
+      if (action === 'search') {
+        setActiveSidebarTab('search');
+        setSidebarOpen(true);
+      } else if (action === 'bookmark') {
+        handleToggleBookmark();
+      } else if (action === 'toc') {
+        setActiveSidebarTab('toc');
+        setSidebarOpen(true);
+      } else if (action === 'settings') {
+        setActiveSidebarTab('settings');
+        setSidebarOpen(true);
+      } else if (action === 'zen') {
+        handleToggleZen();
+      } else if (action === 'reflow' && book.format === 'pdf') {
+        togglePdfReflow();
+      } else if (action === 'help') {
+        setIsShortcutHelpOpen((prev) => !prev);
+      }
+    };
+
+    window.addEventListener('keydown', handleShortcutKeyDown);
+    return () => window.removeEventListener('keydown', handleShortcutKeyDown);
+  });
+
   return (
     <>
       {/* Top Floating Navigation Header */}
@@ -375,7 +425,8 @@ export default function ReaderToolbar({
                 setActiveSidebarTab('toc');
                 setSidebarOpen(true);
               }}
-              title="Daftar Isi"
+              title="Daftar Isi (T)"
+              aria-label="Daftar Isi"
               className="p-1.5 sm:p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
             >
               <List className="w-4 h-4" />
@@ -384,7 +435,8 @@ export default function ReaderToolbar({
             {/* Bookmark button */}
             <button
               onClick={handleToggleBookmark}
-              title={isBookmarkedCurrent ? 'Hapus Bookmark' : 'Tambah Bookmark'}
+              title={isBookmarkedCurrent ? 'Hapus Bookmark (B)' : 'Tambah Bookmark (B)'}
+              aria-label={isBookmarkedCurrent ? 'Hapus Bookmark' : 'Tambah Bookmark'}
               className="p-1.5 sm:p-2 rounded-xl transition-all"
               style={{
                 color: isBookmarkedCurrent ? 'var(--accent)' : 'inherit',
@@ -401,6 +453,7 @@ export default function ReaderToolbar({
                 setSidebarOpen(true);
               }}
               title="Daftar Bookmark"
+              aria-label={`Daftar Bookmark (${bookmarks.length})`}
               className="hidden sm:flex p-1.5 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors text-xs font-bold items-center gap-1"
             >
               <span
@@ -454,10 +507,21 @@ export default function ReaderToolbar({
                 setActiveSidebarTab('settings');
                 setSidebarOpen(true);
               }}
-              title="Pengaturan Tampilan"
+              title="Pengaturan Tampilan (S)"
+              aria-label="Pengaturan Tampilan"
               className="p-1.5 sm:p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
             >
               <Settings className="w-4 h-4" />
+            </button>
+
+            {/* Keyboard Shortcuts Help button */}
+            <button
+              onClick={() => setIsShortcutHelpOpen(true)}
+              title="Pintasan Keyboard (?)"
+              aria-label="Pintasan Keyboard"
+              className="hidden sm:flex p-1.5 sm:p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+            >
+              <Keyboard className="w-4 h-4" />
             </button>
 
             {/* Zen Mode / Fullscreen Toggle */}
@@ -1707,6 +1771,34 @@ export default function ReaderToolbar({
                     </div>
                   )}
 
+                  {/* PDF Reflow Mode Toggle (L3c) */}
+                  {book.format === 'pdf' && (
+                    <div className="pt-3 border-t flex items-center justify-between gap-3" style={{ borderColor: 'var(--border-subtle)' }}>
+                      <div>
+                        <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+                          Mode Reflow Teks (PDF)
+                        </p>
+                        <p className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+                          Susun ulang teks agar nyaman di layar kecil. Pintasan: R
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={togglePdfReflow}
+                        aria-pressed={isPdfReflow}
+                        aria-label="Aktifkan atau nonaktifkan Mode Reflow Teks PDF"
+                        className="px-3 py-2 rounded-xl border text-xs font-bold transition-all shrink-0 cursor-pointer"
+                        style={{
+                          backgroundColor: isPdfReflow ? 'var(--accent-bg)' : 'var(--bg-subtle)',
+                          borderColor: isPdfReflow ? 'var(--accent)' : 'var(--border-color)',
+                          color: isPdfReflow ? 'var(--accent-text)' : 'var(--text-primary)',
+                        }}
+                      >
+                        {isPdfReflow ? 'Aktif' : 'Halaman Asli'}
+                      </button>
+                    </div>
+                  )}
+
                   {/* Sound Effect Toggle */}
                   <div className="pt-3 border-t flex items-center justify-between" style={{ borderColor: 'var(--border-subtle)' }}>
                     <div>
@@ -1719,6 +1811,8 @@ export default function ReaderToolbar({
                     </div>
                     <button
                       onClick={toggleSoundEffects}
+                      aria-label={settings.soundEffects ? 'Matikan suara lembaran kertas' : 'Aktifkan suara lembaran kertas'}
+                      aria-pressed={settings.soundEffects}
                       className="p-2.5 rounded-xl border transition-all"
                       style={{
                         backgroundColor: settings.soundEffects ? 'var(--accent-bg)' : 'var(--bg-subtle)',
@@ -1732,6 +1826,62 @@ export default function ReaderToolbar({
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Keyboard Shortcuts Help Dialog (L3c) */}
+      {isShortcutHelpOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
+          onClick={() => setIsShortcutHelpOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Daftar Pintasan Keyboard"
+            className="w-full max-w-md rounded-2xl border p-5 shadow-2xl space-y-3"
+            style={{
+              backgroundColor: 'var(--bg-surface-elevated)',
+              borderColor: 'var(--border-color)',
+              color: 'var(--text-primary)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold flex items-center gap-2">
+                <Keyboard className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+                Pintasan Keyboard
+              </h2>
+              <button
+                type="button"
+                onClick={() => setIsShortcutHelpOpen(false)}
+                aria-label="Tutup daftar pintasan"
+                className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <ul className="space-y-2 text-xs">
+              {READER_SHORTCUTS_LIST.map((item) => (
+                <li
+                  key={item.keys}
+                  className="flex items-center justify-between gap-3 py-1 border-b last:border-b-0"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <span style={{ color: 'var(--text-secondary)' }}>{item.label}</span>
+                  <kbd
+                    className="px-2 py-0.5 rounded border font-mono text-[11px] font-semibold shrink-0"
+                    style={{
+                      backgroundColor: 'var(--bg-subtle)',
+                      borderColor: 'var(--border-color)',
+                    }}
+                  >
+                    {item.keys}
+                  </kbd>
+                </li>
+              ))}
+            </ul>
           </div>
         </div>
       )}

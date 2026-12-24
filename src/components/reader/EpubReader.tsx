@@ -19,6 +19,7 @@ import {
 import { useReaderStore } from '@/lib/store/useReaderStore';
 import { playPageTurnSound } from '@/lib/audio/soundEffects';
 import SelectionPopover from './SelectionPopover';
+import { isEditableTarget } from '@/lib/reader/shortcuts';
 import RealisticBookStage, { type RealisticBookStageHandle } from './RealisticBookStage';
 import { goeyToast } from 'goey-toast';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -592,6 +593,7 @@ export default function EpubReader({
   // Keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isEditableTarget(e.target)) return;
       if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') {
         e.preventDefault();
         handleNext();
