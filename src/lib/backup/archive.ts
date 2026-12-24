@@ -8,11 +8,12 @@ import type {
   BookFormat,
   Bookmark,
   BookReadingPreferences,
+  Collection,
   ReaderSettings,
   ReadingPositionEntry,
 } from '@/types/book';
 
-export const BACKUP_SCHEMA_VERSION = 1;
+export const BACKUP_SCHEMA_VERSION = 2;
 
 export interface BackupBookManifestEntry {
   id: string;
@@ -28,6 +29,8 @@ export interface BackupBookManifestEntry {
   readingProgress: number;
   preferences?: BookReadingPreferences;
   positionHistory?: ReadingPositionEntry[];
+  collectionIds?: string[];
+  deletedAt?: number | null;
   createdAt: number;
   lastReadAt: number;
 }
@@ -40,6 +43,7 @@ export interface BackupManifest {
   books: BackupBookManifestEntry[];
   bookmarks: Bookmark[];
   annotations: Annotation[];
+  collections?: Collection[];
   userSettings?: Partial<ReaderSettings>;
 }
 
@@ -47,6 +51,7 @@ export interface BackupExportSummary {
   bookCount: number;
   bookmarkCount: number;
   annotationCount: number;
+  collectionCount: number;
   totalBinaryBytes: number;
   estimatedArchiveBytes: number;
 }
@@ -93,10 +98,11 @@ function getMimeTypeForFormat(format: BookFormat): string {
  * Computes scope and size summary before exporting a local backup archive.
  */
 export async function getBackupExportSummary(): Promise<BackupExportSummary> {
-  const [books, bookmarks, annotations] = await Promise.all([
+  const [books, bookmarks, annotations, collections] = await Promise.all([
     db.books.toArray(),
     db.bookmarks.toArray(),
     db.annotations.toArray(),
+    db.collections.toArray(),
   ]);
 
   const totalBinaryBytes = books.reduce(
@@ -108,8 +114,12 @@ export async function getBackupExportSummary(): Promise<BackupExportSummary> {
     bookCount: books.length,
     bookmarkCount: bookmarks.length,
     annotationCount: annotations.length,
+    collectionCount: collections.length,
     totalBinaryBytes,
-    estimatedArchiveBytes: totalBinaryBytes + books.length * 2048 + (bookmarks.length + annotations.length) * 512,
+    estimatedArchiveBytes:
+      totalBinaryBytes +
+      books.length * 2048 +
+      (bookmarks.length + annotations.length + collections.length) * 512,
   };
 }
 
@@ -122,10 +132,11 @@ export async function exportBackupArchive(): Promise<{
   filename: string;
   summary: BackupExportSummary;
 }> {
-  const [books, bookmarks, annotations] = await Promise.all([
+  const [books, bookmarks, annotations, collections] = await Promise.all([
     db.books.toArray(),
     db.bookmarks.toArray(),
     db.annotations.toArray(),
+    db.collections.toArray(),
   ]);
 
   const zip = new JSZip();
@@ -155,6 +166,8 @@ export async function exportBackupArchive(): Promise<{
       readingProgress: book.readingProgress,
       preferences: book.preferences,
       positionHistory: book.positionHistory,
+      collectionIds: book.collectionIds,
+      deletedAt: book.deletedAt ?? null,
       createdAt: book.createdAt,
       lastReadAt: book.lastReadAt,
     });
@@ -165,11 +178,12 @@ export async function exportBackupArchive(): Promise<{
   const manifest: BackupManifest = {
     app: 'lumina-read',
     schemaVersion: BACKUP_SCHEMA_VERSION,
-    dbVersion: 2,
+    dbVersion: 3,
     exportedAt: Date.now(),
     books: manifestBooks,
     bookmarks,
     annotations,
+    collections,
     userSettings,
   };
 
@@ -191,6 +205,7 @@ export async function exportBackupArchive(): Promise<{
       bookCount: manifestBooks.length,
       bookmarkCount: bookmarks.length,
       annotationCount: annotations.length,
+      collectionCount: collections.length,
       totalBinaryBytes,
       estimatedArchiveBytes: blob.size,
     },
@@ -393,8 +408,48 @@ export async function restoreBackupArchive(
   let addedBookmarks = 0;
   let addedAnnotations = 0;
 
-  await db.transaction('rw', db.books, db.bookmarks, db.annotations, async () => {
+  await db.transaction('rw', db.books, db.bookmarks, db.annotations, db.collections, async () => {
     const bookIdMap = new Map<string, string>();
+    const collectionIdMap = new Map<string, string>();
+
+    // Restore collections & folders
+    const incomingCollections = Array.isArray(inspected.manifest.collections)
+      ? inspected.manifest.collections
+      : [];
+
+    if (options.mode === 'replace') {
+      await db.collections.clear();
+      for (const col of incomingCollections) {
+        await db.collections.put(col);
+        collectionIdMap.set(col.id, col.id);
+      }
+    } else {
+      const existingCollections = await db.collections.toArray();
+      const byKey = new Map<string, Collection>();
+      for (const col of existingCollections) {
+        byKey.set(`${col.kind}::${col.name.trim().toLowerCase()}`, col);
+      }
+      for (const col of incomingCollections) {
+        const key = `${col.kind}::${col.name.trim().toLowerCase()}`;
+        const match = byKey.get(key);
+        if (match) {
+          collectionIdMap.set(col.id, match.id);
+        } else {
+          const targetColId = existingCollections.some((c) => c.id === col.id)
+            ? `col-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+            : col.id;
+          const savedCol = { ...col, id: targetColId };
+          await db.collections.put(savedCol);
+          byKey.set(key, savedCol);
+          collectionIdMap.set(col.id, targetColId);
+        }
+      }
+    }
+
+    const mapCollectionIds = (ids?: string[]): string[] | undefined => {
+      if (!Array.isArray(ids) || ids.length === 0) return undefined;
+      return Array.from(new Set(ids.map((cid) => collectionIdMap.get(cid) ?? cid)));
+    };
 
     if (options.mode === 'replace') {
       await db.annotations.clear();
@@ -420,6 +475,8 @@ export async function restoreBackupArchive(
           readingProgress: e.readingProgress,
           preferences: e.preferences,
           positionHistory: e.positionHistory,
+          collectionIds: mapCollectionIds(e.collectionIds),
+          deletedAt: e.deletedAt ?? null,
           createdAt: e.createdAt,
           lastReadAt: e.lastReadAt,
         });
@@ -441,13 +498,24 @@ export async function restoreBackupArchive(
           bookIdMap.set(e.id, item.existingBookId);
           skippedIdenticalBooks++;
           const existing = existingBooks.find((b) => b.id === item.existingBookId);
-          if (existing && e.lastReadAt > existing.lastReadAt) {
+          if (existing) {
+            const mergedCollections = Array.from(
+              new Set([
+                ...(existing.collectionIds ?? []),
+                ...(mapCollectionIds(e.collectionIds) ?? []),
+              ])
+            );
             await db.books.update(existing.id, {
-              readingProgress: e.readingProgress,
-              currentLocation: e.currentLocation,
-              preferences: e.preferences ?? existing.preferences,
-              positionHistory: e.positionHistory ?? existing.positionHistory,
-              lastReadAt: e.lastReadAt,
+              ...(e.lastReadAt > existing.lastReadAt
+                ? {
+                    readingProgress: e.readingProgress,
+                    currentLocation: e.currentLocation,
+                    preferences: e.preferences ?? existing.preferences,
+                    positionHistory: e.positionHistory ?? existing.positionHistory,
+                    lastReadAt: e.lastReadAt,
+                  }
+                : {}),
+              ...(mergedCollections.length > 0 ? { collectionIds: mergedCollections } : {}),
             });
           }
           continue;
@@ -475,6 +543,8 @@ export async function restoreBackupArchive(
           readingProgress: e.readingProgress,
           preferences: e.preferences,
           positionHistory: e.positionHistory,
+          collectionIds: mapCollectionIds(e.collectionIds),
+          deletedAt: e.deletedAt ?? null,
           createdAt: e.createdAt,
           lastReadAt: e.lastReadAt,
         });

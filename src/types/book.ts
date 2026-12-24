@@ -36,6 +36,16 @@ export interface ReadingPositionEntry {
   timestamp: number;
 }
 
+export type CollectionKind = 'folder' | 'collection';
+
+export interface Collection {
+  id: string;
+  name: string;
+  kind: CollectionKind;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface Book {
   id: string;
   title: string;
@@ -50,6 +60,8 @@ export interface Book {
   readingProgress: number; // 0 to 100 percentage
   preferences?: BookReadingPreferences;
   positionHistory?: ReadingPositionEntry[]; // Last 5 reading positions
+  collectionIds?: string[]; // Multiple folder/collection memberships without duplicating binary
+  deletedAt?: number | null; // Soft-delete timestamp when moved to Trash
   createdAt: number;
   lastReadAt: number;
 }

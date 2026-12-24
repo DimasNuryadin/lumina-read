@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState, useMemo, useEffect, useRef } from 'react';
-import type { Book } from '@/types/book';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import type { Book, Collection, CollectionKind } from '@/types/book';
 import BookCard from './BookCard';
 import DropzoneUploader from './DropzoneUploader';
 import BackupModal from './BackupModal';
@@ -9,10 +9,17 @@ import { createDemoBook } from '@/lib/demo/sampleBook';
 import { parseBookFile } from '@/lib/parsers/bookParser';
 import {
   saveBook,
-  deleteBook,
   updateBookProgress,
   findBookByContentHash,
   StorageFullError,
+  getAllCollections,
+  getTrashedBooks,
+  createCollection,
+  deleteCollection,
+  setBookCollections,
+  moveBookToTrash,
+  restoreBookFromTrash,
+  permanentlyDeleteBook,
 } from '@/lib/db';
 import { formatBytes } from '@/lib/backup/hash';
 import {
@@ -40,6 +47,10 @@ import {
   Archive,
   HardDrive,
   AlertTriangle,
+  Folder,
+  Tag,
+  Trash2,
+  X,
 } from 'lucide-react';
 
 interface BookshelfProps {
@@ -62,11 +73,31 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
   const [isStandalone, setIsStandalone] = useState<boolean>(false);
   const [isBackupModalOpen, setIsBackupModalOpen] = useState<boolean>(false);
   const [storageStatus, setStorageStatus] = useState<StorageStatus | null>(null);
+  const [collections, setCollections] = useState<Collection[]>([]);
+  const [trashedBooks, setTrashedBooks] = useState<Book[]>([]);
+  const [selectedShelfView, setSelectedShelfView] = useState<'all' | 'trash' | string>('all');
+  const [isCreatingCollection, setIsCreatingCollection] = useState<boolean>(false);
+  const [newCollectionName, setNewCollectionName] = useState<string>('');
+  const [newCollectionKind, setNewCollectionKind] = useState<CollectionKind>('collection');
+  const [confirmPermanentBook, setConfirmPermanentBook] = useState<Book | null>(null);
+
+  const refreshLibraryMeta = useCallback(async () => {
+    const [cols, trashed] = await Promise.all([getAllCollections(), getTrashedBooks()]);
+    setCollections(cols);
+    setTrashedBooks(trashed);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
-    getStorageStatus({ books }).then((status) => {
-      if (!cancelled) setStorageStatus(status);
+    Promise.all([
+      getStorageStatus({ books }),
+      getAllCollections(),
+      getTrashedBooks(),
+    ]).then(([status, cols, trashed]) => {
+      if (cancelled) return;
+      setStorageStatus(status);
+      setCollections(cols);
+      setTrashedBooks(trashed);
     });
     return () => {
       cancelled = true;
@@ -188,8 +219,17 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
 
   // Filtered and Sorted Books
   const filteredBooks = useMemo(() => {
-    return books
+    const source = selectedShelfView === 'trash' ? trashedBooks : books;
+    return source
       .filter((book) => {
+        if (
+          selectedShelfView !== 'all' &&
+          selectedShelfView !== 'trash' &&
+          !book.collectionIds?.includes(selectedShelfView)
+        ) {
+          return false;
+        }
+
         const matchesQuery =
           book.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
           book.author.toLowerCase().includes(searchQuery.toLowerCase());
@@ -212,7 +252,7 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
         }
         return b.lastReadAt - a.lastReadAt;
       });
-  }, [books, searchQuery, selectedFilter, sortBy]);
+  }, [books, trashedBooks, selectedShelfView, searchQuery, selectedFilter, sortBy]);
 
   const handleLoadDemo = async () => {
     const demo = createDemoBook();
@@ -224,19 +264,59 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
     });
   };
 
-  const handleDeleteBook = (id: string, title: string) => {
-    goeyToast.warning(`Hapus "${title}" dari rak?`, {
-      description: 'File buku dan posisi bacaan akan dihapus dari penyimpanan lokal.',
-      showProgress: true,
-      action: {
-        label: 'Hapus Sekarang',
-        onClick: async () => {
-          await deleteBook(id);
-          onRefreshBooks();
-          goeyToast.success(`"${title}" berhasil dihapus.`);
-        },
-      },
+  const handleMoveToTrash = async (id: string, title: string) => {
+    await moveBookToTrash(id);
+    await refreshLibraryMeta();
+    onRefreshBooks();
+    goeyToast.info(`"${title}" dipindahkan ke Tempat Sampah`, {
+      description: 'Anda dapat memulihkannya kapan saja dari tab Tempat Sampah.',
     });
+  };
+
+  const handleRestoreFromTrash = async (id: string, title: string) => {
+    await restoreBookFromTrash(id);
+    await refreshLibraryMeta();
+    onRefreshBooks();
+    goeyToast.success(`"${title}" dipulihkan ke rak`, {
+      description: 'Catatan, progres, dan keanggotaan koleksi tetap utuh.',
+    });
+  };
+
+  const handlePermanentDeleteConfirmed = async () => {
+    if (!confirmPermanentBook) return;
+    const { id, title } = confirmPermanentBook;
+    await permanentlyDeleteBook(id);
+    setConfirmPermanentBook(null);
+    await refreshLibraryMeta();
+    onRefreshBooks();
+    goeyToast.success(`"${title}" dihapus permanen.`);
+  };
+
+  const handleToggleBookCollection = async (bookId: string, collectionId: string) => {
+    const target = books.find((b) => b.id === bookId);
+    if (!target) return;
+    const current = target.collectionIds ?? [];
+    const next = current.includes(collectionId)
+      ? current.filter((id) => id !== collectionId)
+      : [...current, collectionId];
+    await setBookCollections(bookId, next);
+    onRefreshBooks();
+  };
+
+  const handleCreateCollection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCollectionName.trim()) return;
+    try {
+      const created = await createCollection(newCollectionName, newCollectionKind);
+      setNewCollectionName('');
+      setIsCreatingCollection(false);
+      await refreshLibraryMeta();
+      setSelectedShelfView(created.id);
+      goeyToast.success(`${created.kind === 'folder' ? 'Folder' : 'Koleksi'} "${created.name}" dibuat`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal membuat koleksi.';
+      goeyToast.error(msg);
+    }
   };
 
   const handleResetProgress = async (id: string, title: string) => {
@@ -679,6 +759,138 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
           </div>
         </section>
 
+        {/* Collections, Folders & Trash Bar (L1c) */}
+        <section className="space-y-2">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setSelectedShelfView('all')}
+              className="px-3 py-1.5 rounded-full border text-xs font-bold transition-colors cursor-pointer"
+              style={{
+                backgroundColor: selectedShelfView === 'all' ? 'var(--accent)' : 'var(--bg-surface)',
+                borderColor: selectedShelfView === 'all' ? 'var(--accent)' : 'var(--border-color)',
+                color: selectedShelfView === 'all' ? '#ffffff' : 'var(--text-secondary)',
+              }}
+            >
+              Semua ({books.length})
+            </button>
+
+            {collections.map((col) => {
+              const isSelected = selectedShelfView === col.id;
+              return (
+                <div key={col.id} className="inline-flex items-center rounded-full border overflow-hidden" style={{
+                  backgroundColor: isSelected ? 'var(--accent)' : 'var(--bg-surface)',
+                  borderColor: isSelected ? 'var(--accent)' : 'var(--border-color)',
+                  color: isSelected ? '#ffffff' : 'var(--text-secondary)',
+                }}>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedShelfView(col.id)}
+                    className="flex items-center gap-1.5 pl-3 pr-2 py-1.5 text-xs font-bold cursor-pointer"
+                  >
+                    {col.kind === 'folder' ? (
+                      <Folder className="w-3 h-3" />
+                    ) : (
+                      <Tag className="w-3 h-3" />
+                    )}
+                    <span>{col.name}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await deleteCollection(col.id);
+                      if (selectedShelfView === col.id) setSelectedShelfView('all');
+                      await refreshLibraryMeta();
+                      onRefreshBooks();
+                    }}
+                    aria-label={`Hapus ${col.name}`}
+                    className="pr-2.5 pl-1 py-1.5 opacity-75 hover:opacity-100 cursor-pointer"
+                    title={`Hapus ${col.kind === 'folder' ? 'folder' : 'koleksi'}`}
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() => setIsCreatingCollection((prev) => !prev)}
+              className="flex items-center gap-1 px-3 py-1.5 rounded-full border border-dashed text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+              style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}
+            >
+              <Plus className="w-3 h-3" />
+              <span>Koleksi / Folder</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSelectedShelfView('trash')}
+              className="ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-bold transition-colors cursor-pointer"
+              style={{
+                backgroundColor: selectedShelfView === 'trash' ? '#DC2626' : 'var(--bg-surface)',
+                borderColor: selectedShelfView === 'trash' ? '#DC2626' : 'var(--border-color)',
+                color: selectedShelfView === 'trash' ? '#ffffff' : 'var(--text-secondary)',
+              }}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Tempat Sampah ({trashedBooks.length})</span>
+            </button>
+          </div>
+
+          {isCreatingCollection && (
+            <form
+              onSubmit={handleCreateCollection}
+              className="flex flex-wrap items-center gap-2 p-2.5 rounded-xl border"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                borderColor: 'var(--border-color)',
+              }}
+            >
+              <select
+                value={newCollectionKind}
+                onChange={(e) => setNewCollectionKind(e.target.value as CollectionKind)}
+                className="px-2.5 py-1.5 rounded-lg border text-xs font-semibold focus:outline-none"
+                style={{
+                  backgroundColor: 'var(--bg-subtle)',
+                  borderColor: 'var(--border-color)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <option value="collection">Koleksi</option>
+                <option value="folder">Folder</option>
+              </select>
+              <input
+                type="text"
+                value={newCollectionName}
+                onChange={(e) => setNewCollectionName(e.target.value)}
+                placeholder="Nama folder atau koleksi baru..."
+                autoFocus
+                className="flex-1 min-w-[180px] px-3 py-1.5 rounded-lg border text-xs focus:outline-none"
+                style={{
+                  backgroundColor: 'var(--bg-subtle)',
+                  borderColor: 'var(--border-color)',
+                  color: 'var(--text-primary)',
+                }}
+              />
+              <button
+                type="submit"
+                className="px-3.5 py-1.5 rounded-lg text-xs font-bold text-white cursor-pointer"
+                style={{ backgroundColor: 'var(--accent)' }}
+              >
+                Buat
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsCreatingCollection(false)}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+              >
+                Batal
+              </button>
+            </form>
+          )}
+        </section>
+
         {/* Bookshelf Grid */}
         <section>
           {filteredBooks.length > 0 ? (
@@ -687,9 +899,14 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
                 <BookCard
                   key={book.id}
                   book={book}
+                  collections={collections}
+                  isTrashed={selectedShelfView === 'trash'}
                   onOpen={onOpenBook}
-                  onDelete={(id) => handleDeleteBook(id, book.title)}
+                  onDelete={(id) => handleMoveToTrash(id, book.title)}
                   onResetProgress={(id) => handleResetProgress(id, book.title)}
+                  onToggleCollection={handleToggleBookCollection}
+                  onRestoreFromTrash={(id) => handleRestoreFromTrash(id, book.title)}
+                  onPermanentDelete={() => setConfirmPermanentBook(book)}
                 />
               ))}
             </div>
@@ -711,14 +928,20 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
                 <BookOpen className="w-6 h-6" />
               </div>
               <h3 className="font-editorial text-lg font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>
-                {books.length === 0 ? 'Rak Buku Masih Kosong' : 'Tidak Ada Buku yang Cocok'}
+                {selectedShelfView === 'trash'
+                  ? 'Tempat Sampah Kosong'
+                  : books.length === 0
+                  ? 'Rak Buku Masih Kosong'
+                  : 'Tidak Ada Buku yang Cocok'}
               </h3>
               <p className="text-xs max-w-sm" style={{ color: 'var(--text-muted)' }}>
-                {books.length === 0
+                {selectedShelfView === 'trash'
+                  ? 'Buku yang dihapus dari rak akan muncul di sini sebelum dihapus permanen.'
+                  : books.length === 0
                   ? 'Pilih file PDF atau EPUB dari penyimpanan perangkat Anda, atau muat buku panduan demo untuk langsung mencoba.'
                   : 'Coba ubah kata kunci pencarian atau filter kategori di atas.'}
               </p>
-              {books.length === 0 && (
+              {selectedShelfView !== 'trash' && books.length === 0 && (
                 <div className="flex flex-wrap items-center justify-center gap-2 mt-2">
                   <button
                     onClick={() => quickFileInputRef.current?.click()}
@@ -763,8 +986,59 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
       <BackupModal
         isOpen={isBackupModalOpen}
         onClose={() => setIsBackupModalOpen(false)}
-        onRestored={onRefreshBooks}
+        onRestored={() => {
+          refreshLibraryMeta();
+          onRefreshBooks();
+        }}
       />
+
+      {/* Explicit Confirmation Dialog for Permanent Deletion */}
+      {confirmPermanentBook && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
+          onClick={() => setConfirmPermanentBook(null)}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Konfirmasi Hapus Permanen"
+            className="w-full max-w-sm rounded-2xl border p-5 shadow-2xl space-y-4"
+            style={{
+              backgroundColor: 'var(--bg-surface-elevated)',
+              borderColor: 'var(--border-color)',
+              color: 'var(--text-primary)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold">Hapus Permanen?</h3>
+                <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                  “{confirmPermanentBook.title}” beserta seluruh bookmark, sorotan, dan catatannya akan dihapus permanen dan tidak dapat dipulihkan.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmPermanentBook(null)}
+                className="px-3.5 py-2 rounded-xl border text-xs font-bold hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                style={{ borderColor: 'var(--border-color)' }}
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handlePermanentDeleteConfirmed}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-red-600 hover:bg-red-700 cursor-pointer"
+              >
+                Hapus Permanen
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

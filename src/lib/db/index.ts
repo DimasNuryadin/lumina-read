@@ -9,6 +9,8 @@ import type {
   Book,
   Bookmark,
   BookReadingPreferences,
+  Collection,
+  CollectionKind,
   ReadingPositionEntry,
 } from '@/types/book';
 
@@ -23,6 +25,7 @@ export class LuminaDatabase extends Dexie {
   books!: Table<Book, string>;
   bookmarks!: Table<Bookmark, string>;
   annotations!: Table<Annotation, string>;
+  collections!: Table<Collection, string>;
 
   constructor() {
     super('LuminaReadDB');
@@ -35,6 +38,12 @@ export class LuminaDatabase extends Dexie {
       bookmarks: 'id, bookId, location, createdAt',
       annotations: 'id, bookId, color, pageNumber, cfiRange, createdAt, updatedAt',
     });
+    this.version(3).stores({
+      books: 'id, title, author, format, readingProgress, lastReadAt, createdAt, deletedAt',
+      bookmarks: 'id, bookId, location, createdAt',
+      annotations: 'id, bookId, color, pageNumber, cfiRange, createdAt, updatedAt',
+      collections: 'id, name, kind, createdAt, updatedAt',
+    });
   }
 }
 
@@ -43,9 +52,22 @@ export const db = new LuminaDatabase();
 
 export async function getAllBooks(): Promise<Book[]> {
   try {
-    return await db.books.orderBy('lastReadAt').reverse().toArray();
+    const all = await db.books.orderBy('lastReadAt').reverse().toArray();
+    return all.filter((b) => !b.deletedAt);
   } catch (error) {
     console.error('Failed to get books from IndexedDB:', error);
+    return [];
+  }
+}
+
+export async function getTrashedBooks(): Promise<Book[]> {
+  try {
+    const all = await db.books.toArray();
+    return all
+      .filter((b) => Boolean(b.deletedAt))
+      .sort((a, b) => (b.deletedAt || 0) - (a.deletedAt || 0));
+  } catch (error) {
+    console.error('Failed to get trashed books from IndexedDB:', error);
     return [];
   }
 }
@@ -131,12 +153,75 @@ export async function updateBookPositionHistory(
   await db.books.update(id, { positionHistory });
 }
 
-export async function deleteBook(id: string): Promise<void> {
+export async function moveBookToTrash(id: string): Promise<void> {
+  await db.books.update(id, { deletedAt: Date.now() });
+}
+
+export async function restoreBookFromTrash(id: string): Promise<void> {
+  await db.books.update(id, { deletedAt: null });
+}
+
+export async function permanentlyDeleteBook(id: string): Promise<void> {
   await db.transaction('rw', db.books, db.bookmarks, db.annotations, async () => {
     await db.bookmarks.where('bookId').equals(id).delete();
     await db.annotations.where('bookId').equals(id).delete();
     await db.books.delete(id);
   });
+}
+
+export async function deleteBook(id: string): Promise<void> {
+  await permanentlyDeleteBook(id);
+}
+
+export async function getAllCollections(): Promise<Collection[]> {
+  try {
+    return await db.collections.orderBy('createdAt').toArray();
+  } catch (error) {
+    console.error('Failed to get collections:', error);
+    return [];
+  }
+}
+
+export async function createCollection(
+  name: string,
+  kind: CollectionKind = 'collection'
+): Promise<Collection> {
+  const cleanName = name.trim();
+  if (!cleanName) {
+    throw new Error('Nama koleksi/folder tidak boleh kosong.');
+  }
+  const now = Date.now();
+  const item: Collection = {
+    id: `col-${now}-${Math.random().toString(36).slice(2, 6)}`,
+    name: cleanName,
+    kind,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await db.collections.put(item);
+  return item;
+}
+
+export async function deleteCollection(collectionId: string): Promise<void> {
+  await db.transaction('rw', db.collections, db.books, async () => {
+    await db.collections.delete(collectionId);
+    const affected = await db.books.toArray();
+    for (const b of affected) {
+      if (b.collectionIds?.includes(collectionId)) {
+        await db.books.update(b.id, {
+          collectionIds: b.collectionIds.filter((cid) => cid !== collectionId),
+        });
+      }
+    }
+  });
+}
+
+export async function setBookCollections(
+  bookId: string,
+  collectionIds: string[]
+): Promise<void> {
+  const uniqueIds = Array.from(new Set(collectionIds));
+  await db.books.update(bookId, { collectionIds: uniqueIds });
 }
 
 export async function getBookmarksByBookId(bookId: string): Promise<Bookmark[]> {
