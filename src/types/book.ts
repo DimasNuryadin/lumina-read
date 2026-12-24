@@ -83,3 +83,13 @@ export interface NavigationRequest {
   id: number;
   target: NavigationTarget;
 }
+
+export interface BookSearchResult {
+  id: string;
+  format: BookFormat;
+  snippet: string;
+  matchStart: number;
+  matchLength: number;
+  locationLabel: string;
+  target: NavigationTarget;
+}

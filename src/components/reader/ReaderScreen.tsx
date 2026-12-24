@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import type { Book, TableOfContentsItem } from '@/types/book';
+import type { BookSearchRunner } from '@/lib/reader/search';
 import { useReaderStore } from '@/lib/store/useReaderStore';
 import ReaderToolbar from './ReaderToolbar';
 import confetti from 'canvas-confetti';
@@ -46,6 +47,11 @@ export default function ReaderScreen({ book, onBackToLibrary }: ReaderScreenProp
   const { settings, setActiveBook, requestNavigation } = useReaderStore();
   const [toc, setToc] = useState<TableOfContentsItem[]>([]);
   const [hasCelebrated, setHasCelebrated] = useState<boolean>(false);
+  const searchRunnerRef = useRef<BookSearchRunner | null>(null);
+
+  const handleRegisterSearch = useCallback((runner: BookSearchRunner | null) => {
+    searchRunnerRef.current = runner;
+  }, []);
 
   // Sync active book session in store and clean up on exit
   useEffect(() => {
@@ -109,10 +115,12 @@ export default function ReaderScreen({ book, onBackToLibrary }: ReaderScreenProp
       }}
     >
       <ReaderToolbar
+        key={book.id}
         book={book}
         onBackToLibrary={onBackToLibrary}
         toc={toc}
         onSelectTocItem={handleSelectTocItem}
+        searchRunnerRef={searchRunnerRef}
       />
 
       <main
@@ -121,12 +129,17 @@ export default function ReaderScreen({ book, onBackToLibrary }: ReaderScreenProp
         }`}
       >
         {book.format === 'pdf' ? (
-          <PdfReader book={book} onPageChange={handleProgressUpdate} />
+          <PdfReader
+            book={book}
+            onPageChange={handleProgressUpdate}
+            onRegisterSearch={handleRegisterSearch}
+          />
         ) : (
           <EpubReader
             book={book}
             onTocLoaded={setToc}
             onLocationChange={handleEpubLocationChange}
+            onRegisterSearch={handleRegisterSearch}
           />
         )}
       </main>

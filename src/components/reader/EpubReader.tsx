@@ -11,6 +11,11 @@ import {
 } from '@/lib/db';
 import { HIGHLIGHT_COLORS } from '@/lib/reader/annotations';
 import { normalizeTocItems } from '@/lib/reader/navigation';
+import {
+  searchEpubDocument,
+  type BookSearchRunner,
+  type EpubSearchableBook,
+} from '@/lib/reader/search';
 import { useReaderStore } from '@/lib/store/useReaderStore';
 import { playPageTurnSound } from '@/lib/audio/soundEffects';
 import SelectionPopover from './SelectionPopover';
@@ -53,7 +58,7 @@ interface EpubRendition {
   };
 }
 
-interface EpubBookInstance {
+interface EpubBookInstance extends EpubSearchableBook {
   ready: Promise<unknown>;
   getRange?: (cfiRange: string) => Promise<Range | null>;
   locations: {
@@ -75,6 +80,7 @@ interface EpubReaderProps {
   book: Book;
   onTocLoaded?: (toc: TableOfContentsItem[]) => void;
   onLocationChange?: (progressPercent: number, cfi: string) => void;
+  onRegisterSearch?: (runner: BookSearchRunner | null) => void;
 }
 
 function findChapterLabelByHref(
@@ -96,7 +102,12 @@ function findChapterLabelByHref(
   return null;
 }
 
-export default function EpubReader({ book, onTocLoaded, onLocationChange }: EpubReaderProps) {
+export default function EpubReader({
+  book,
+  onTocLoaded,
+  onLocationChange,
+  onRegisterSearch,
+}: EpubReaderProps) {
   const viewerRef = useRef<HTMLDivElement>(null);
   const bookInstanceRef = useRef<EpubBookInstance | null>(null);
   const renditionRef = useRef<EpubRendition | null>(null);
@@ -351,6 +362,23 @@ export default function EpubReader({ book, onTocLoaded, onLocationChange }: Epub
       cancelled = true;
     };
   }, [book.id, setAnnotations]);
+
+  // Register in-book EPUB search runner once book is loaded
+  useEffect(() => {
+    if (!onRegisterSearch) return;
+    if (isLoading || !bookInstanceRef.current) {
+      onRegisterSearch(null);
+      return;
+    }
+
+    const epubBook = bookInstanceRef.current;
+    onRegisterSearch((query, options) =>
+      searchEpubDocument(epubBook, tocItemsRef.current, query, options)
+    );
+    return () => {
+      onRegisterSearch(null);
+    };
+  }, [isLoading, onRegisterSearch]);
 
   // Sync EPUB highlights to rendition.annotations
   useEffect(() => {

@@ -14,6 +14,11 @@ import {
   clientRectsToRelativePdfRects,
 } from '@/lib/reader/annotations';
 import { getPdfSpreadState } from '@/lib/reader/navigation';
+import {
+  searchPdfDocument,
+  type BookSearchRunner,
+  type PdfSearchableDoc,
+} from '@/lib/reader/search';
 import { useReaderStore } from '@/lib/store/useReaderStore';
 import { playPageTurnSound } from '@/lib/audio/soundEffects';
 import SelectionPopover from './SelectionPopover';
@@ -36,9 +41,10 @@ import {
 interface PdfReaderProps {
   book: Book;
   onPageChange?: (page: number, total: number) => void;
+  onRegisterSearch?: (runner: BookSearchRunner | null) => void;
 }
 
-export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
+export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfReaderProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const pendingScrollRatioRef = useRef<{ x: number; y: number } | null>(null);
@@ -237,6 +243,21 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
       cancelled = true;
     };
   }, [book.id, setAnnotations]);
+
+  // Register in-book PDF search runner once document is loaded
+  useEffect(() => {
+    if (!onRegisterSearch) return;
+    if (isLoading || !pdfDocRef.current) {
+      onRegisterSearch(null);
+      return;
+    }
+
+    const doc = pdfDocRef.current as PdfSearchableDoc;
+    onRegisterSearch((query, options) => searchPdfDocument(doc, query, options));
+    return () => {
+      onRegisterSearch(null);
+    };
+  }, [isLoading, onRegisterSearch]);
 
   // Handle responsive resize scale re-calculation on spread change
   useEffect(() => {

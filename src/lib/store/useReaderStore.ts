@@ -37,8 +37,9 @@ interface ReaderStoreState {
   isCurrentPdfPageScanned: boolean;
   navigationRequest: NavigationRequest | null;
   isSidebarOpen: boolean;
-  activeSidebarTab: 'toc' | 'bookmarks' | 'annotations' | 'settings';
+  activeSidebarTab: 'toc' | 'bookmarks' | 'annotations' | 'search' | 'settings';
   isControlsVisible: boolean;
+  preSearchLocation: NavigationTarget | null;
 
   setActiveBook: (book: Book | null) => void;
   setCurrentPage: (page: number) => void;
@@ -49,9 +50,12 @@ interface ReaderStoreState {
   setIsCurrentPdfPageScanned: (scanned: boolean) => void;
   requestNavigation: (target: NavigationTarget) => void;
   clearNavigationRequest: (requestId?: number) => void;
+  savePreSearchLocationIfEmpty: () => void;
+  returnToPreSearchLocation: () => void;
+  clearPreSearchLocation: () => void;
   toggleSidebar: () => void;
   setSidebarOpen: (open: boolean) => void;
-  setActiveSidebarTab: (tab: 'toc' | 'bookmarks' | 'annotations' | 'settings') => void;
+  setActiveSidebarTab: (tab: 'toc' | 'bookmarks' | 'annotations' | 'search' | 'settings') => void;
   setIsControlsVisible: (visible: boolean) => void;
 }
 
@@ -116,6 +120,7 @@ export const useReaderStore = create<ReaderStoreState>()(
       annotations: [],
       isCurrentPdfPageScanned: false,
       navigationRequest: null,
+      preSearchLocation: null,
       isSidebarOpen: false,
       activeSidebarTab: 'toc',
       isControlsVisible: true,
@@ -136,6 +141,7 @@ export const useReaderStore = create<ReaderStoreState>()(
           annotations: [],
           isCurrentPdfPageScanned: false,
           navigationRequest: null,
+          preSearchLocation: null,
           isSidebarOpen: false,
           isControlsVisible: true,
         }),
@@ -159,6 +165,33 @@ export const useReaderStore = create<ReaderStoreState>()(
           }
           return { navigationRequest: null };
         }),
+      savePreSearchLocationIfEmpty: () =>
+        set((state) => {
+          if (state.preSearchLocation || !state.activeBook) return state;
+          if (state.activeBook.format === 'pdf') {
+            return {
+              preSearchLocation: { format: 'pdf', page: state.currentPage },
+            };
+          }
+          if (state.currentCfi) {
+            return {
+              preSearchLocation: { format: 'epub', target: state.currentCfi },
+            };
+          }
+          return state;
+        }),
+      returnToPreSearchLocation: () =>
+        set((state) => {
+          if (!state.preSearchLocation) return state;
+          return {
+            navigationRequest: {
+              id: Date.now() + Math.random(),
+              target: state.preSearchLocation,
+            },
+            preSearchLocation: null,
+          };
+        }),
+      clearPreSearchLocation: () => set({ preSearchLocation: null }),
       toggleSidebar: () =>
         set((state) => ({ isSidebarOpen: !state.isSidebarOpen })),
       setSidebarOpen: (isSidebarOpen) => set({ isSidebarOpen }),
