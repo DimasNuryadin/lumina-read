@@ -16,6 +16,7 @@ import {
   searchTxtPages,
   type TxtPage,
 } from '@/lib/parsers/txtParser';
+import { parseMobiBytes } from '@/lib/parsers/mobiParser';
 import type { BookSearchRunner } from '@/lib/reader/search';
 import { isEditableTarget } from '@/lib/reader/shortcuts';
 import { useReaderStore } from '@/lib/store/useReaderStore';
@@ -79,8 +80,10 @@ export default function TxtReader({
     const load = async () => {
       try {
         const bytes = new Uint8Array(await book.fileData.arrayBuffer());
-        const text = decodeTxtBytes(bytes);
-        const parsedPages = paginateTxtContent(text);
+        const parsedPages =
+          book.format === 'mobi'
+            ? parseMobiBytes(bytes, book.title).pages
+            : paginateTxtContent(decodeTxtBytes(bytes));
         if (cancelled) return;
 
         setPages(parsedPages);
@@ -144,7 +147,7 @@ export default function TxtReader({
   // Consume navigation requests from TOC, Bookmarks, Search, Knowledge Library
   useEffect(() => {
     if (!navigationRequest || pages.length === 0) return;
-    if (navigationRequest.target.format === 'txt') {
+    if (navigationRequest.target.format === 'txt' || navigationRequest.target.format === 'mobi') {
       goToPage(navigationRequest.target.page);
       clearNavigationRequest(navigationRequest.id);
     }
@@ -184,7 +187,7 @@ export default function TxtReader({
       await saveAnnotation({
         id: `ann-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         bookId: book.id,
-        format: 'txt',
+        format: book.format,
         color,
         quote: selectionDraft.quote,
         note,

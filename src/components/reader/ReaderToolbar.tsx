@@ -262,7 +262,7 @@ export default function ReaderToolbar({
       await removeBookmark(currentBookmark.id);
       goeyToast.info('Bookmark Dihapus', {
         description:
-          book.format === 'pdf' || book.format === 'txt' || book.format === 'cbz'
+          book.format === 'pdf' || book.format === 'txt' || book.format === 'cbz' || book.format === 'mobi'
             ? `Tanda halaman ${currentPage} telah dihapus.`
             : `Penanda "${currentBookmark.title}" telah dihapus.`,
       });
@@ -275,11 +275,11 @@ export default function ReaderToolbar({
       }
 
       const location =
-        book.format === 'pdf' || book.format === 'txt' || book.format === 'cbz'
+        book.format === 'pdf' || book.format === 'txt' || book.format === 'cbz' || book.format === 'mobi'
           ? currentPage
           : (currentCfi as string);
       const title =
-        book.format === 'pdf' || book.format === 'txt' || book.format === 'cbz'
+        book.format === 'pdf' || book.format === 'txt' || book.format === 'cbz' || book.format === 'mobi'
           ? `Halaman ${currentPage}`
           : currentChapterTitle || 'Penanda EPUB';
 

@@ -209,7 +209,7 @@ export default function ReaderScreen({
     (href: string) => {
       if (book.format === 'epub') {
         requestNavigation({ format: 'epub', target: href });
-      } else if (book.format === 'txt' || book.format === 'cbz') {
+      } else if (book.format === 'txt' || book.format === 'cbz' || book.format === 'mobi') {
         const page = parseInt(href, 10);
         if (Number.isFinite(page) && page >= 1) {
           requestNavigation({ format: book.format, page });
@@ -248,7 +248,7 @@ export default function ReaderScreen({
             onPageChange={handleProgressUpdate}
             onRegisterSearch={handleRegisterSearch}
           />
-        ) : book.format === 'txt' ? (
+        ) : book.format === 'txt' || book.format === 'mobi' ? (
           <TxtReader
             book={book}
             onTocLoaded={setToc}

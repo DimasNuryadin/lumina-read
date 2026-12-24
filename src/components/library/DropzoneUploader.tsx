@@ -33,9 +33,15 @@ export default function DropzoneUploader({ onBookAdded, compact = false }: Dropz
       const file = files[i];
       const extension = file.name.split('.').pop()?.toLowerCase();
 
-      if (extension !== 'pdf' && extension !== 'epub' && extension !== 'txt' && extension !== 'cbz') {
+      if (
+        extension !== 'pdf' &&
+        extension !== 'epub' &&
+        extension !== 'txt' &&
+        extension !== 'cbz' &&
+        extension !== 'mobi'
+      ) {
         goeyToast.error('Format Tidak Didukung', {
-          description: `Berkas "${file.name}" dilewati. Harap gunakan format PDF, EPUB, TXT, atau CBZ.`,
+          description: `Berkas "${file.name}" dilewati. Harap gunakan format PDF, EPUB, TXT, CBZ, atau MOBI.`,
         });
         continue;
       }
@@ -112,7 +118,7 @@ export default function DropzoneUploader({ onBookAdded, compact = false }: Dropz
         ref={fileInputRef}
         type="file"
         multiple
-        accept=".pdf,.epub,.txt,.cbz,application/pdf,application/epub+zip,application/x-epub+zip,text/plain,application/vnd.comicbook+zip"
+        accept=".pdf,.epub,.txt,.cbz,.mobi,application/pdf,application/epub+zip,application/x-epub+zip,text/plain,application/vnd.comicbook+zip,application/x-mobipocket-ebook"
         className="hidden"
         onChange={(e) => handleFiles(e.target.files)}
       />
@@ -160,7 +166,7 @@ export default function DropzoneUploader({ onBookAdded, compact = false }: Dropz
               </div>
               <div>
                 <p className="text-xs sm:text-sm font-semibold tracking-tight" style={{ color: 'var(--text-primary)' }}>
-                  <span className="hidden sm:inline">Seret file PDF / EPUB / TXT / CBZ ke sini, atau </span>
+                  <span className="hidden sm:inline">Seret file PDF / EPUB / TXT / CBZ / MOBI ke sini, atau </span>
                   <span className="sm:hidden">Buka buku dari penyimpanan perangkat </span>
                   <span className="underline underline-offset-4 decoration-amber-600/50 font-bold" style={{ color: 'var(--accent)' }}>
                     pilih berkas lokal
@@ -168,7 +174,7 @@ export default function DropzoneUploader({ onBookAdded, compact = false }: Dropz
                 </p>
                 <p className="text-[11px] mt-0.5 flex items-center justify-center sm:justify-start gap-1.5" style={{ color: 'var(--text-muted)' }}>
                   <FileText className="w-3 h-3 shrink-0" />
-                  <span>PDF, EPUB, TXT & CBZ · Offline-first, tanpa unggah ke server</span>
+                  <span>PDF, EPUB, TXT, CBZ & MOBI · Offline-first, tanpa unggah ke server</span>
                 </p>
               </div>
             </div>
