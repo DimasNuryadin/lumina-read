@@ -1339,48 +1339,115 @@ export default function ReaderToolbar({
                     </div>
                   </div>
 
-                  {/* Page Turn Animation Style */}
+                  {/* 4 Mode Membaca (PDF & EPUB) */}
                   <div>
                     <label
                       className="text-xs font-bold tracking-wider uppercase mb-2 block flex items-center gap-1.5"
                       style={{ color: 'var(--text-muted)' }}
                     >
                       <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-                      Efek Balik Lembaran
+                      Mode Membaca
                     </label>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 gap-2">
                       <button
-                        onClick={() => setPageTurnAnimation('curl')}
-                        className="p-2.5 rounded-xl border text-xs font-bold transition-all"
+                        type="button"
+                        onClick={() => {
+                          if (readingMode === 'scroll') setReadingMode('paginated');
+                          setPageTurnAnimation('curl');
+                          goeyToast.info('Realistic Book (Page Curl) Aktif');
+                        }}
+                        className="p-2.5 min-h-[44px] rounded-xl border text-xs font-bold transition-all cursor-pointer text-left"
                         style={{
-                          backgroundColor: settings.pageTurnAnimation === 'curl' ? 'var(--accent-bg)' : 'var(--bg-subtle)',
-                          borderColor: settings.pageTurnAnimation === 'curl' ? 'var(--accent)' : 'var(--border-color)',
-                          color: settings.pageTurnAnimation === 'curl' ? 'var(--accent-text)' : 'var(--text-primary)',
+                          backgroundColor:
+                            readingMode !== 'scroll' && settings.pageTurnAnimation === 'curl'
+                              ? 'var(--accent-bg)'
+                              : 'var(--bg-subtle)',
+                          borderColor:
+                            readingMode !== 'scroll' && settings.pageTurnAnimation === 'curl'
+                              ? 'var(--accent)'
+                              : 'var(--border-color)',
+                          color:
+                            readingMode !== 'scroll' && settings.pageTurnAnimation === 'curl'
+                              ? 'var(--accent-text)'
+                              : 'var(--text-primary)',
                         }}
                       >
-                        3D Realistic
+                        <div>Realistic Book</div>
+                        <div className="text-[10px] font-normal opacity-75">Page Curl Interaktif</div>
                       </button>
+
                       <button
-                        onClick={() => setPageTurnAnimation('slide')}
-                        className="p-2.5 rounded-xl border text-xs font-bold transition-all"
+                        type="button"
+                        onClick={() => {
+                          setReadingMode('scroll');
+                          goeyToast.info('Continuous Vertical Scroll Aktif');
+                        }}
+                        className="p-2.5 min-h-[44px] rounded-xl border text-xs font-bold transition-all cursor-pointer text-left"
                         style={{
-                          backgroundColor: settings.pageTurnAnimation === 'slide' ? 'var(--accent-bg)' : 'var(--bg-subtle)',
-                          borderColor: settings.pageTurnAnimation === 'slide' ? 'var(--accent)' : 'var(--border-color)',
-                          color: settings.pageTurnAnimation === 'slide' ? 'var(--accent-text)' : 'var(--text-primary)',
+                          backgroundColor:
+                            readingMode === 'scroll' ? 'var(--accent-bg)' : 'var(--bg-subtle)',
+                          borderColor:
+                            readingMode === 'scroll' ? 'var(--accent)' : 'var(--border-color)',
+                          color:
+                            readingMode === 'scroll' ? 'var(--accent-text)' : 'var(--text-primary)',
                         }}
                       >
-                        Slide
+                        <div>Vertical Scroll</div>
+                        <div className="text-[10px] font-normal opacity-75">Gulir Kontinu</div>
                       </button>
+
                       <button
-                        onClick={() => setPageTurnAnimation('none')}
-                        className="p-2.5 rounded-xl border text-xs font-bold transition-all"
+                        type="button"
+                        onClick={() => {
+                          if (readingMode === 'scroll') setReadingMode('paginated');
+                          setPageTurnAnimation('slide');
+                          goeyToast.info('Horizontal Slide Aktif');
+                        }}
+                        className="p-2.5 min-h-[44px] rounded-xl border text-xs font-bold transition-all cursor-pointer text-left"
                         style={{
-                          backgroundColor: settings.pageTurnAnimation === 'none' ? 'var(--accent-bg)' : 'var(--bg-subtle)',
-                          borderColor: settings.pageTurnAnimation === 'none' ? 'var(--accent)' : 'var(--border-color)',
-                          color: settings.pageTurnAnimation === 'none' ? 'var(--accent-text)' : 'var(--text-primary)',
+                          backgroundColor:
+                            readingMode !== 'scroll' && settings.pageTurnAnimation === 'slide'
+                              ? 'var(--accent-bg)'
+                              : 'var(--bg-subtle)',
+                          borderColor:
+                            readingMode !== 'scroll' && settings.pageTurnAnimation === 'slide'
+                              ? 'var(--accent)'
+                              : 'var(--border-color)',
+                          color:
+                            readingMode !== 'scroll' && settings.pageTurnAnimation === 'slide'
+                              ? 'var(--accent-text)'
+                              : 'var(--text-primary)',
                         }}
                       >
-                        Instan
+                        <div>Horizontal Slide</div>
+                        <div className="text-[10px] font-normal opacity-75">Geser Halus</div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (readingMode === 'scroll') setReadingMode('paginated');
+                          setPageTurnAnimation('none');
+                          goeyToast.info('Instant (No Animation) Aktif');
+                        }}
+                        className="p-2.5 min-h-[44px] rounded-xl border text-xs font-bold transition-all cursor-pointer text-left"
+                        style={{
+                          backgroundColor:
+                            readingMode !== 'scroll' && settings.pageTurnAnimation === 'none'
+                              ? 'var(--accent-bg)'
+                              : 'var(--bg-subtle)',
+                          borderColor:
+                            readingMode !== 'scroll' && settings.pageTurnAnimation === 'none'
+                              ? 'var(--accent)'
+                              : 'var(--border-color)',
+                          color:
+                            readingMode !== 'scroll' && settings.pageTurnAnimation === 'none'
+                              ? 'var(--accent-text)'
+                              : 'var(--text-primary)',
+                        }}
+                      >
+                        <div>Instant</div>
+                        <div className="text-[10px] font-normal opacity-75">Tanpa Animasi</div>
                       </button>
                     </div>
                   </div>

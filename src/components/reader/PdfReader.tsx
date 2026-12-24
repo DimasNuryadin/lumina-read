@@ -31,6 +31,7 @@ import { useReaderStore } from '@/lib/store/useReaderStore';
 import { playPageTurnSound } from '@/lib/audio/soundEffects';
 import SelectionPopover from './SelectionPopover';
 import PdfScrollPage from './PdfScrollPage';
+import RealisticBookStage, { type RealisticBookStageHandle } from './RealisticBookStage';
 import { goeyToast } from 'goey-toast';
 import {
   ChevronLeft,
@@ -90,6 +91,8 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
   const [autoCropCache, setAutoCropCache] = useState<Record<number, CropBox>>({});
   const autoCropInFlightRef = useRef<Set<number>>(new Set());
   const scrollPageRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const bookStageRef = useRef<RealisticBookStageHandle>(null);
+  const previewCacheRef = useRef<Map<number, string>>(new Map());
   const [selectionDraft, setSelectionDraft] = useState<{
     existingId?: string;
     pageNumber: number;
@@ -699,11 +702,11 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
 
   // Rapid Paging without blocking (Instant response)
   const goToPage = useCallback(
-    (newPage: number, direction: 'next' | 'prev') => {
+    (newPage: number, direction: 'next' | 'prev', opts?: { silent?: boolean }) => {
       const validPage = Math.max(1, Math.min(totalPages, newPage));
       if (validPage === currentPage && newPage !== currentPage) return;
 
-      if (settings.soundEffects) {
+      if (settings.soundEffects && !opts?.silent && !isScrollMode) {
         playPageTurnSound();
       }
 
@@ -725,19 +728,80 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
     [totalPages, currentPage, settings.soundEffects, isScrollMode]
   );
 
+  const captureCurrentSnapshot = useCallback((): string | null => {
+    if (isTwoPage || isScrollMode || !leftCanvasRef.current) return null;
+    try {
+      return leftCanvasRef.current.toDataURL('image/webp', 0.6);
+    } catch {
+      return null;
+    }
+  }, [isTwoPage, isScrollMode]);
+
+  const prepareTurnPreview = useCallback(
+    async (dir: 1 | -1): Promise<string | null> => {
+      if (isTwoPage || isScrollMode || !pdfDocRef.current) return null;
+      const targetPage = dir === 1 ? nextTargetPage : prevTargetPage;
+      if (targetPage === currentPage || targetPage < 1 || targetPage > totalPages) return null;
+
+      const cached = previewCacheRef.current.get(targetPage);
+      if (cached) return cached;
+
+      try {
+        const page = await pdfDocRef.current.getPage(targetPage);
+        const vp = page.getViewport({ scale: Math.min(scale, 0.75) });
+        const offscreen = document.createElement('canvas');
+        offscreen.width = Math.max(1, Math.floor(vp.width));
+        offscreen.height = Math.max(1, Math.floor(vp.height));
+        const ctx = offscreen.getContext('2d');
+        if (!ctx) return null;
+
+        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+        const url = offscreen.toDataURL('image/webp', 0.6);
+        // Keep at most 2 cached preview snapshots to bound memory
+        if (previewCacheRef.current.size >= 2) {
+          const oldestKey = previewCacheRef.current.keys().next().value;
+          if (oldestKey !== undefined) previewCacheRef.current.delete(oldestKey);
+        }
+        previewCacheRef.current.set(targetPage, url);
+        return url;
+      } catch {
+        return null;
+      }
+    },
+    [isTwoPage, isScrollMode, nextTargetPage, prevTargetPage, currentPage, totalPages, scale]
+  );
+
+  const handleCommitTurn = useCallback(
+    (dir: 1 | -1) => {
+      const target = dir === 1 ? nextTargetPage : prevTargetPage;
+      goToPage(target, dir === 1 ? 'next' : 'prev', { silent: true });
+    },
+    [nextTargetPage, prevTargetPage, goToPage]
+  );
+
   const handleNextPage = useCallback(() => {
-    if (!isNextDisabled) {
+    if (isNextDisabled) return;
+    if (isScrollMode) {
+      goToPage(nextTargetPage, 'next', { silent: true });
+    } else if (bookStageRef.current) {
+      bookStageRef.current.triggerTurn(1);
+    } else {
       goToPage(nextTargetPage, 'next');
     }
-  }, [isNextDisabled, nextTargetPage, goToPage]);
+  }, [isNextDisabled, isScrollMode, nextTargetPage, goToPage]);
 
   const handlePrevPage = useCallback(() => {
-    if (!isPrevDisabled) {
+    if (isPrevDisabled) return;
+    if (isScrollMode) {
+      goToPage(prevTargetPage, 'prev', { silent: true });
+    } else if (bookStageRef.current) {
+      bookStageRef.current.triggerTurn(-1);
+    } else {
       goToPage(prevTargetPage, 'prev');
     }
-  }, [isPrevDisabled, prevTargetPage, goToPage]);
+  }, [isPrevDisabled, isScrollMode, prevTargetPage, goToPage]);
 
-  // Handle unified navigation requests (Bookmarks and future Search)
+  // Handle unified navigation requests (Bookmarks and future Search) — silent jump
   useEffect(() => {
     if (!navigationRequest || navigationRequest.target.format !== 'pdf') return;
     const targetPage = navigationRequest.target.page;
@@ -745,16 +809,16 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
     const frameId = requestAnimationFrame(() => {
       clearNavigationRequest(requestId);
       const validTarget = Math.max(1, Math.min(totalPages, targetPage));
-      goToPage(validTarget, validTarget >= currentPage ? 'next' : 'prev');
+      goToPage(validTarget, validTarget >= currentPage ? 'next' : 'prev', { silent: true });
     });
     return () => cancelAnimationFrame(frameId);
   }, [navigationRequest, clearNavigationRequest, totalPages, currentPage, goToPage]);
 
-  // Jump to specific page handler
+  // Jump to specific page handler — silent jump
   const handleExecuteJump = (targetPageNum: number) => {
     const validTarget = Math.max(1, Math.min(totalPages, targetPageNum));
     const dir = validTarget >= currentPage ? 'next' : 'prev';
-    goToPage(validTarget, dir);
+    goToPage(validTarget, dir, { silent: true });
     setIsJumpOpen(false);
   };
 
@@ -1145,7 +1209,25 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
           <ChevronLeft className="w-5 h-5" />
         </button>
 
-        {/* BOOK CONTAINER */}
+        {/* BOOK CONTAINER WITH REALISTIC PHYSICAL STAGE */}
+        <RealisticBookStage
+          ref={bookStageRef}
+          theme={settings.theme}
+          animationMode={settings.pageTurnAnimation}
+          soundEnabled={settings.soundEffects}
+          progressRatio={totalPages > 1 ? (effectiveProgressPage - 1) / (totalPages - 1) : 0}
+          totalItems={totalPages}
+          canTurnNext={!isNextDisabled}
+          canTurnPrev={!isPrevDisabled}
+          isInteractionBlocked={
+            Boolean(selectionDraft) ||
+            pinchRef.current.active ||
+            (stageRef.current ? stageRef.current.scrollWidth > stageRef.current.clientWidth + 6 : false)
+          }
+          onCommitTurn={handleCommitTurn}
+          prepareTurnPreview={prepareTurnPreview}
+          captureCurrentSnapshot={captureCurrentSnapshot}
+        >
         {!isTwoPage ? (
           /* SINGLE PAGE VIEW */
           (() => {
@@ -1161,28 +1243,12 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
 
             return (
               <div className="relative">
-                {/* Stacked Pages Edge Depth on the right */}
-                <div
-                  className="absolute -right-2 top-1.5 bottom-1.5 w-2 rounded-r-sm pointer-events-none transition-colors"
-                  style={{
-                    backgroundColor: settings.theme === 'dark' ? '#27272A' : '#EFECE4',
-                    boxShadow: 'inset -1px 0 2px rgba(0,0,0,0.15)',
-                  }}
-                />
-
-                {/* Book Paper with Smooth Transition */}
+                {/* Book Paper */}
                 <div
                   style={{
                     width: isCropped ? `${frameW}px` : undefined,
                     height: isCropped ? `${frameH}px` : undefined,
-                    transform: isAnimating
-                      ? slideDirection === 'next'
-                        ? 'translateX(-12px)'
-                        : 'translateX(12px)'
-                      : 'translateX(0)',
-                    transition: isAnimating ? 'transform 0.08s ease-out' : 'transform 0.12s ease-out',
                     filter: getThemeFilter(),
-                    boxShadow: getPageBoxShadow(),
                     backgroundColor: '#FFFFFF',
                   }}
                   className="relative rounded-md overflow-hidden border border-black/10 dark:border-white/10"
@@ -1332,6 +1398,7 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
             />
           </div>
         )}
+        </RealisticBookStage>
 
         {/* Next Page Button - Rapid Clicking Enabled */}
         <button

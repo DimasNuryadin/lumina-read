@@ -19,6 +19,7 @@ import {
 import { useReaderStore } from '@/lib/store/useReaderStore';
 import { playPageTurnSound } from '@/lib/audio/soundEffects';
 import SelectionPopover from './SelectionPopover';
+import RealisticBookStage, { type RealisticBookStageHandle } from './RealisticBookStage';
 import { goeyToast } from 'goey-toast';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
@@ -111,6 +112,7 @@ export default function EpubReader({
   const viewerRef = useRef<HTMLDivElement>(null);
   const bookInstanceRef = useRef<EpubBookInstance | null>(null);
   const renditionRef = useRef<EpubRendition | null>(null);
+  const bookStageRef = useRef<RealisticBookStageHandle>(null);
 
   const onTocLoadedRef = useRef(onTocLoaded);
   const onLocationChangeRef = useRef(onLocationChange);
@@ -125,6 +127,7 @@ export default function EpubReader({
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [currentProgress, setCurrentProgress] = useState<number>(book.readingProgress || 0);
+  const [totalLocations, setTotalLocations] = useState<number>(book.totalLocations || 100);
   const [selectionDraft, setSelectionDraft] = useState<{
     existingId?: string;
     cfiRange: string;
@@ -316,6 +319,7 @@ export default function EpubReader({
           .then(() => {
             if (!isMounted) return;
             locationsReadyRef.current = true;
+            setTotalLocations(epubBook.locations.total || 100);
             const cfi = latestCfiRef.current;
             if (cfi && epubBook.locations.total > 0) {
               const computed = Math.round(epubBook.locations.percentageFromCfi(cfi) * 100);
@@ -548,19 +552,41 @@ export default function EpubReader({
     });
   }, [navigationRequest, clearNavigationRequest]);
 
+  const handleCommitTurn = useCallback(
+    (dir: 1 | -1) => {
+      if (!renditionRef.current) return;
+      if (dir === 1) {
+        renditionRef.current.next();
+      } else {
+        renditionRef.current.prev();
+      }
+    },
+    []
+  );
+
   const handleNext = useCallback(() => {
-    if (renditionRef.current) {
+    if (!renditionRef.current) return;
+    if (readingMode === 'scroll') {
+      renditionRef.current.next();
+    } else if (bookStageRef.current) {
+      bookStageRef.current.triggerTurn(1);
+    } else {
       if (settings.soundEffects) playPageTurnSound();
       renditionRef.current.next();
     }
-  }, [settings.soundEffects]);
+  }, [readingMode, settings.soundEffects]);
 
   const handlePrev = useCallback(() => {
-    if (renditionRef.current) {
+    if (!renditionRef.current) return;
+    if (readingMode === 'scroll') {
+      renditionRef.current.prev();
+    } else if (bookStageRef.current) {
+      bookStageRef.current.triggerTurn(-1);
+    } else {
       if (settings.soundEffects) playPageTurnSound();
       renditionRef.current.prev();
     }
-  }, [settings.soundEffects]);
+  }, [readingMode, settings.soundEffects]);
 
   // Keyboard navigation
   useEffect(() => {
@@ -614,7 +640,7 @@ export default function EpubReader({
       )}
 
       {/* Reader Container */}
-      <div className="relative w-full max-w-3xl h-[82vh] mx-auto px-4 sm:px-8 py-4 flex items-center justify-center">
+      <div className="relative w-full max-w-3xl h-[82vh] mx-auto px-2 sm:px-8 py-3 sm:py-4 flex items-center justify-center">
         <button
           onClick={handlePrev}
           aria-label="Sebelumnya"
@@ -628,41 +654,62 @@ export default function EpubReader({
           <ChevronLeft className="w-6 h-6" />
         </button>
 
-        {/* Stacked Pages Edge Depth on the right */}
-        <div
-          className="absolute right-5 sm:right-9 top-6 bottom-6 w-2.5 rounded-r-sm pointer-events-none transition-colors"
-          style={{
-            backgroundColor: settings.theme === 'dark' ? '#27272A' : '#EFECE4',
-            boxShadow: 'inset -1px 0 2px rgba(0,0,0,0.15)',
-          }}
-        />
-
-        {/* EPUB iframe container */}
-        <div
-          ref={viewerRef}
-          className="relative w-full h-full rounded-md border overflow-hidden transition-all duration-300"
-          style={{
-            backgroundColor:
-              settings.theme === 'sepia'
-                ? '#F5EEDB'
-                : settings.theme === 'dark'
-                ? '#101012'
-                : '#FAF9F6',
-            borderColor: 'var(--border-color)',
-            boxShadow: getPageBoxShadow(),
-          }}
-        >
-          {/* Ribbon Bookmark Accent */}
+        {readingMode === 'scroll' ? (
+          /* Continuous Vertical Scroll Mode: flat container, no page-turn effects */
           <div
-            className="absolute top-0 right-8 w-4 h-8 z-20 pointer-events-none shadow-sm rounded-b-xs"
+            ref={viewerRef}
+            className="relative w-full h-full rounded-md border overflow-hidden transition-all duration-300"
             style={{
-              backgroundColor: 'var(--accent)',
+              backgroundColor:
+                settings.theme === 'sepia'
+                  ? '#F5EEDB'
+                  : settings.theme === 'dark'
+                  ? '#101012'
+                  : '#FAF9F6',
+              borderColor: 'var(--border-color)',
+              boxShadow: getPageBoxShadow(),
             }}
           />
-
-          {/* Book Spine crease & shadow on left */}
-          <div className="absolute inset-y-0 left-0 w-6 pointer-events-none bg-gradient-to-r from-black/20 via-black/5 to-transparent z-10" />
-        </div>
+        ) : (
+          <div className="w-full h-full flex items-center justify-center">
+            <RealisticBookStage
+              ref={bookStageRef}
+              theme={settings.theme}
+              animationMode={settings.pageTurnAnimation}
+              soundEnabled={settings.soundEffects}
+              progressRatio={currentProgress / 100}
+              totalItems={totalLocations}
+              canTurnNext={true}
+              canTurnPrev={true}
+              isInteractionBlocked={Boolean(selectionDraft)}
+              onCommitTurn={handleCommitTurn}
+            >
+              {/* EPUB iframe container */}
+              <div
+                ref={viewerRef}
+                className="relative w-[min(88vw,700px)] sm:w-[min(82vw,700px)] h-[76vh] sm:h-[78vh] rounded-md border overflow-hidden transition-all duration-300"
+                style={{
+                  backgroundColor:
+                    settings.theme === 'sepia'
+                      ? '#F5EEDB'
+                      : settings.theme === 'dark'
+                      ? '#101012'
+                      : '#FAF9F6',
+                  borderColor: 'var(--border-color)',
+                }}
+              >
+                {/* Ribbon Bookmark Accent */}
+                <div
+                  aria-hidden="true"
+                  className="absolute top-0 right-8 w-4 h-8 z-20 pointer-events-none shadow-sm rounded-b-xs"
+                  style={{
+                    backgroundColor: 'var(--accent)',
+                  }}
+                />
+              </div>
+            </RealisticBookStage>
+          </div>
+        )}
 
         <button
           onClick={handleNext}
@@ -680,31 +727,31 @@ export default function EpubReader({
 
       {/* Bottom Progress Indicator + Mobile Nav - Hides in Zen Mode */}
       <div
-        className={`fixed bottom-4 z-20 flex items-center gap-3 px-3.5 py-1.5 rounded-2xl border text-xs font-bold shadow-md backdrop-blur-md transition-all duration-300 ${
+        className={`fixed bottom-4 z-20 flex items-center gap-2 px-2.5 py-1 rounded-2xl border text-xs font-bold shadow-md backdrop-blur-md transition-all duration-300 ${
           isControlsVisible ? 'translate-y-0 opacity-100' : 'translate-y-16 opacity-0 pointer-events-none'
         }`}
         style={{
           backgroundColor: 'var(--bg-surface-elevated)',
           borderColor: 'var(--border-color)',
           color: 'var(--text-primary)',
-          bottom: 'max(1rem, env(safe-area-inset-bottom))',
+          bottom: 'max(0.75rem, env(safe-area-inset-bottom))',
         }}
       >
         <button
           onClick={handlePrev}
           aria-label="Halaman Sebelumnya"
-          className="md:hidden p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 active:scale-90"
+          className="md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:bg-black/5 dark:hover:bg-white/10 active:scale-90"
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
-        <div className="flex items-center gap-1.5 px-1">
+        <div className="flex items-center gap-1.5 px-2">
           <span style={{ color: 'var(--text-muted)' }}>Progres:</span>
           <span className="font-mono tabular-nums" style={{ color: 'var(--accent)' }}>{currentProgress}%</span>
         </div>
         <button
           onClick={handleNext}
           aria-label="Halaman Selanjutnya"
-          className="md:hidden p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 active:scale-90"
+          className="md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:bg-black/5 dark:hover:bg-white/10 active:scale-90"
         >
           <ChevronRight className="w-4 h-4" />
         </button>
