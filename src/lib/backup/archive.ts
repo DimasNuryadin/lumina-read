@@ -299,7 +299,7 @@ export async function inspectBackupArchive(
       !entry ||
       typeof entry.id !== 'string' ||
       typeof entry.title !== 'string' ||
-      (entry.format !== 'pdf' && entry.format !== 'epub') ||
+      (entry.format !== 'pdf' && entry.format !== 'epub' && entry.format !== 'txt') ||
       typeof entry.binaryPath !== 'string' ||
       typeof entry.contentHash !== 'string'
     ) {

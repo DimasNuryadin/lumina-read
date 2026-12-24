@@ -1,4 +1,5 @@
 import { computeBlobSha256 } from '@/lib/backup/hash';
+import { decodeTxtBytes, paginateTxtContent } from './txtParser';
 import type { Book, BookFormat } from '@/types/book';
 
 // Helper to generate a UUID
@@ -202,6 +203,31 @@ export async function parseEpubFile(file: File): Promise<Omit<Book, 'id' | 'crea
 }
 
 /**
+ * Extract TXT content with UTF-8/UTF-16 Unicode decoding and pagination
+ */
+export async function parseTxtFile(
+  file: File
+): Promise<Omit<Book, 'id' | 'createdAt' | 'lastReadAt' | 'readingProgress'>> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const text = decodeTxtBytes(bytes);
+  const pages = paginateTxtContent(text);
+  const title = file.name.replace(/\.txt$/i, '');
+  const author = 'Teks Lokal';
+  const coverUrl = generateFallbackCover(title, author, 'txt');
+
+  return {
+    title,
+    author,
+    format: 'txt',
+    fileData: file,
+    coverUrl,
+    fileSize: file.size,
+    totalLocations: pages.length,
+    currentLocation: 1,
+  };
+}
+
+/**
  * Unified file parser
  */
 export async function parseBookFile(file: File): Promise<Book> {
@@ -212,8 +238,10 @@ export async function parseBookFile(file: File): Promise<Book> {
     parsed = await parsePdfFile(file);
   } else if (extension === 'epub') {
     parsed = await parseEpubFile(file);
+  } else if (extension === 'txt') {
+    parsed = await parseTxtFile(file);
   } else {
-    throw new Error(`Format file tidak didukung: .${extension}. Harap gunakan file PDF atau EPUB.`);
+    throw new Error(`Format file tidak didukung: .${extension}. Harap gunakan file PDF, EPUB, atau TXT.`);
   }
 
   const [now, contentHash] = await Promise.all([

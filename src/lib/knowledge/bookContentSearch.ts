@@ -5,6 +5,7 @@ import {
   type EpubSearchableBook,
   type PdfSearchableDoc,
 } from '@/lib/reader/search';
+import { decodeTxtBytes, paginateTxtContent, searchTxtPages } from '@/lib/parsers/txtParser';
 
 /**
  * Searches inside an active book's binary file (PDF or EPUB) on demand.
@@ -58,6 +59,13 @@ export async function searchActiveBookFile(
     } finally {
       epubBook.destroy?.();
     }
+  }
+
+  if (book.format === 'txt') {
+    const bytes = new Uint8Array(await book.fileData.arrayBuffer());
+    const pages = paginateTxtContent(decodeTxtBytes(bytes));
+    const outcome = await searchTxtPages(pages, query, { signal: effectiveSignal });
+    return outcome.results;
   }
 
   return [];

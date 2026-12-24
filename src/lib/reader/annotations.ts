@@ -142,9 +142,9 @@ export function filterAnnotations(
 export function annotationToNavigationTarget(
   annotation: Annotation
 ): NavigationTarget | null {
-  if (annotation.format === 'pdf') {
+  if (annotation.format === 'pdf' || annotation.format === 'txt') {
     if (typeof annotation.pageNumber === 'number' && annotation.pageNumber >= 1) {
-      return { format: 'pdf', page: annotation.pageNumber };
+      return { format: annotation.format, page: annotation.pageNumber };
     }
     return null;
   }
