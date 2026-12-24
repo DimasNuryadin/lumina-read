@@ -136,3 +136,20 @@ export interface BookSearchResult {
   locationLabel: string;
   target: NavigationTarget;
 }
+
+export interface ReadingStatRecord {
+  id: string; // `${bookId}::${dateKey}`
+  bookId: string;
+  dateKey: string; // YYYY-MM-DD in user's local timezone
+  activeSeconds: number;
+  updatedAt: number;
+}
+
+export interface BookStatsSummary {
+  bookId: string;
+  activeSeconds: number;
+  readingProgress: number;
+  highlightCount: number;
+  noteCount: number;
+  bookmarkCount: number;
+}

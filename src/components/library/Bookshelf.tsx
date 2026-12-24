@@ -6,6 +6,7 @@ import BookCard from './BookCard';
 import DropzoneUploader from './DropzoneUploader';
 import BackupModal from './BackupModal';
 import FeedbackModal from './FeedbackModal';
+import ReadingStatsModal from './ReadingStatsModal';
 import { createDemoBook } from '@/lib/demo/sampleBook';
 import { parseBookFile } from '@/lib/parsers/bookParser';
 import {
@@ -53,6 +54,7 @@ import {
   Trash2,
   X,
   MessageSquare,
+  BarChart3,
 } from 'lucide-react';
 
 interface BookshelfProps {
@@ -75,6 +77,7 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
   const [isStandalone, setIsStandalone] = useState<boolean>(false);
   const [isBackupModalOpen, setIsBackupModalOpen] = useState<boolean>(false);
   const [isFeedbackModalOpen, setIsFeedbackModalOpen] = useState<boolean>(false);
+  const [isStatsModalOpen, setIsStatsModalOpen] = useState<boolean>(false);
   const [storageStatus, setStorageStatus] = useState<StorageStatus | null>(null);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [trashedBooks, setTrashedBooks] = useState<Book[]>([]);
@@ -391,6 +394,22 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
 
           {/* Right Actions */}
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsStatsModalOpen(true)}
+              title="Statistik Membaca"
+              aria-label="Statistik Membaca"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all active:scale-95 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--bg-subtle)',
+                borderColor: 'var(--border-color)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <BarChart3 className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+              <span className="hidden md:inline">Statistik</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setIsFeedbackModalOpen(true)}
@@ -1014,6 +1033,13 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
       <FeedbackModal
         isOpen={isFeedbackModalOpen}
         onClose={() => setIsFeedbackModalOpen(false)}
+      />
+
+      <ReadingStatsModal
+        isOpen={isStatsModalOpen}
+        books={books}
+        onClose={() => setIsStatsModalOpen(false)}
+        onOpenBook={onOpenBook}
       />
 
       {/* Explicit Confirmation Dialog for Permanent Deletion */}
