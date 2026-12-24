@@ -1,15 +1,21 @@
 import Dexie, { type Table } from 'dexie';
-import type { Book, Bookmark } from '@/types/book';
+import type { Annotation, Book, Bookmark } from '@/types/book';
 
 export class LuminaDatabase extends Dexie {
   books!: Table<Book, string>;
   bookmarks!: Table<Bookmark, string>;
+  annotations!: Table<Annotation, string>;
 
   constructor() {
     super('LuminaReadDB');
     this.version(1).stores({
       books: 'id, title, author, format, readingProgress, lastReadAt, createdAt',
       bookmarks: 'id, bookId, location, createdAt',
+    });
+    this.version(2).stores({
+      books: 'id, title, author, format, readingProgress, lastReadAt, createdAt',
+      bookmarks: 'id, bookId, location, createdAt',
+      annotations: 'id, bookId, color, pageNumber, cfiRange, createdAt, updatedAt',
     });
   }
 }
@@ -53,8 +59,9 @@ export async function updateBookProgress(
 }
 
 export async function deleteBook(id: string): Promise<void> {
-  await db.transaction('rw', db.books, db.bookmarks, async () => {
+  await db.transaction('rw', db.books, db.bookmarks, db.annotations, async () => {
     await db.bookmarks.where('bookId').equals(id).delete();
+    await db.annotations.where('bookId').equals(id).delete();
     await db.books.delete(id);
   });
 }
@@ -75,4 +82,32 @@ export async function addBookmark(bookmark: Bookmark): Promise<string> {
 
 export async function removeBookmark(id: string): Promise<void> {
   await db.bookmarks.delete(id);
+}
+
+export async function getAnnotationsByBookId(bookId: string): Promise<Annotation[]> {
+  try {
+    return await db.annotations.where('bookId').equals(bookId).reverse().sortBy('createdAt');
+  } catch (error) {
+    console.error(`Failed to get annotations for ${bookId}:`, error);
+    return [];
+  }
+}
+
+export async function saveAnnotation(annotation: Annotation): Promise<string> {
+  await db.annotations.put(annotation);
+  return annotation.id;
+}
+
+export async function updateAnnotation(
+  id: string,
+  updates: Partial<Pick<Annotation, 'color' | 'note' | 'chapterLabel'>>
+): Promise<void> {
+  await db.annotations.update(id, {
+    ...updates,
+    updatedAt: Date.now(),
+  });
+}
+
+export async function removeAnnotation(id: string): Promise<void> {
+  await db.annotations.delete(id);
 }

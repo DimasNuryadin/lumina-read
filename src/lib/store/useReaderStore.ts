@@ -7,6 +7,7 @@ import type {
   PageTurnAnimation,
   PdfDarkModeStyle,
   Book,
+  Annotation,
   NavigationRequest,
   NavigationTarget,
 } from '@/types/book';
@@ -32,9 +33,11 @@ interface ReaderStoreState {
   totalPages: number;
   currentCfi: string | null;
   currentChapterTitle: string | null;
+  annotations: Annotation[];
+  isCurrentPdfPageScanned: boolean;
   navigationRequest: NavigationRequest | null;
   isSidebarOpen: boolean;
-  activeSidebarTab: 'toc' | 'bookmarks' | 'settings';
+  activeSidebarTab: 'toc' | 'bookmarks' | 'annotations' | 'settings';
   isControlsVisible: boolean;
 
   setActiveBook: (book: Book | null) => void;
@@ -42,11 +45,13 @@ interface ReaderStoreState {
   setTotalPages: (pages: number) => void;
   setCurrentCfi: (cfi: string | null) => void;
   setCurrentChapterTitle: (title: string | null) => void;
+  setAnnotations: (annotations: Annotation[]) => void;
+  setIsCurrentPdfPageScanned: (scanned: boolean) => void;
   requestNavigation: (target: NavigationTarget) => void;
   clearNavigationRequest: (requestId?: number) => void;
   toggleSidebar: () => void;
   setSidebarOpen: (open: boolean) => void;
-  setActiveSidebarTab: (tab: 'toc' | 'bookmarks' | 'settings') => void;
+  setActiveSidebarTab: (tab: 'toc' | 'bookmarks' | 'annotations' | 'settings') => void;
   setIsControlsVisible: (visible: boolean) => void;
 }
 
@@ -108,6 +113,8 @@ export const useReaderStore = create<ReaderStoreState>()(
       totalPages: 1,
       currentCfi: null,
       currentChapterTitle: null,
+      annotations: [],
+      isCurrentPdfPageScanned: false,
       navigationRequest: null,
       isSidebarOpen: false,
       activeSidebarTab: 'toc',
@@ -126,6 +133,8 @@ export const useReaderStore = create<ReaderStoreState>()(
               ? activeBook.currentLocation
               : null,
           currentChapterTitle: null,
+          annotations: [],
+          isCurrentPdfPageScanned: false,
           navigationRequest: null,
           isSidebarOpen: false,
           isControlsVisible: true,
@@ -134,6 +143,8 @@ export const useReaderStore = create<ReaderStoreState>()(
       setTotalPages: (totalPages) => set({ totalPages }),
       setCurrentCfi: (currentCfi) => set({ currentCfi }),
       setCurrentChapterTitle: (currentChapterTitle) => set({ currentChapterTitle }),
+      setAnnotations: (annotations) => set({ annotations }),
+      setIsCurrentPdfPageScanned: (isCurrentPdfPageScanned) => set({ isCurrentPdfPageScanned }),
       requestNavigation: (target) =>
         set({
           navigationRequest: {

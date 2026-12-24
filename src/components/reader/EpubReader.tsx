@@ -1,11 +1,20 @@
 'use client';
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import type { Book, TableOfContentsItem } from '@/types/book';
-import { updateBookProgress } from '@/lib/db';
+import type { Annotation, Book, HighlightColor, TableOfContentsItem } from '@/types/book';
+import {
+  getAnnotationsByBookId,
+  removeAnnotation,
+  saveAnnotation,
+  updateAnnotation,
+  updateBookProgress,
+} from '@/lib/db';
+import { HIGHLIGHT_COLORS } from '@/lib/reader/annotations';
 import { normalizeTocItems } from '@/lib/reader/navigation';
 import { useReaderStore } from '@/lib/store/useReaderStore';
 import { playPageTurnSound } from '@/lib/audio/soundEffects';
+import SelectionPopover from './SelectionPopover';
+import { goeyToast } from 'goey-toast';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 interface EpubLocationEvent {
@@ -15,20 +24,38 @@ interface EpubLocationEvent {
   };
 }
 
+interface EpubContents {
+  window?: Window;
+}
+
 interface EpubRendition {
   display: (target?: string) => Promise<unknown>;
   next: () => Promise<unknown>;
   prev: () => Promise<unknown>;
   spread: (mode: 'always' | 'none') => void;
   destroy: () => void;
-  on: (event: 'relocated', cb: (location: EpubLocationEvent) => void) => void;
+  on: {
+    (event: 'relocated', cb: (location: EpubLocationEvent) => void): void;
+    (event: 'selected', cb: (cfiRange: string, contents: EpubContents) => void): void;
+  };
   themes: {
     default: (styles: Record<string, Record<string, string>>) => void;
+  };
+  annotations: {
+    highlight: (
+      cfiRange: string,
+      data?: Record<string, unknown>,
+      cb?: () => void,
+      className?: string,
+      styles?: Record<string, string>
+    ) => void;
+    remove: (cfiRange: string, type: string) => void;
   };
 }
 
 interface EpubBookInstance {
   ready: Promise<unknown>;
+  getRange?: (cfiRange: string) => Promise<Range | null>;
   locations: {
     total: number;
     generate: (chars: number) => Promise<unknown>;
@@ -87,11 +114,22 @@ export default function EpubReader({ book, onTocLoaded, onLocationChange }: Epub
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [currentProgress, setCurrentProgress] = useState<number>(book.readingProgress || 0);
+  const [selectionDraft, setSelectionDraft] = useState<{
+    existingId?: string;
+    cfiRange: string;
+    quote: string;
+    color?: HighlightColor;
+    note?: string;
+  } | null>(null);
+  const appliedHighlightCfisRef = useRef<Set<string>>(new Set());
+  const currentChapterRef = useRef<string | null>(null);
 
   const {
     settings,
     setCurrentCfi,
     setCurrentChapterTitle,
+    annotations,
+    setAnnotations,
     navigationRequest,
     clearNavigationRequest,
     isControlsVisible,
@@ -239,6 +277,7 @@ export default function EpubReader({ book, onTocLoaded, onLocationChange }: Epub
               tocItemsRef.current,
               location?.start?.href
             );
+            currentChapterRef.current = chapterLabel;
             setCurrentChapterTitle(chapterLabel);
 
             let progress = latestProgressRef.current;
@@ -250,6 +289,25 @@ export default function EpubReader({ book, onTocLoaded, onLocationChange }: Epub
 
             onLocationChangeRef.current?.(progress, cfi);
             updateBookProgress(book.id, progress, cfi);
+          });
+
+          rendition.on('selected', async (cfiRange, contents) => {
+            if (!isMounted || !cfiRange) return;
+            let quote = contents?.window?.getSelection()?.toString().trim() || '';
+            if (!quote && epubBook.getRange) {
+              try {
+                const range = await epubBook.getRange(cfiRange);
+                quote = range?.toString().trim() || '';
+              } catch {
+                // ignore
+              }
+            }
+            if (!quote) return;
+
+            setSelectionDraft({
+              cfiRange,
+              quote,
+            });
           });
         }
       } catch (err) {
@@ -280,6 +338,104 @@ export default function EpubReader({ book, onTocLoaded, onLocationChange }: Epub
       }
     };
   }, [book.id, book.fileData, book.currentLocation, book.readingProgress, setCurrentCfi, setCurrentChapterTitle]);
+
+  // Load saved EPUB annotations from Dexie
+  useEffect(() => {
+    let cancelled = false;
+    getAnnotationsByBookId(book.id).then((list) => {
+      if (!cancelled) {
+        setAnnotations(list);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [book.id, setAnnotations]);
+
+  // Sync EPUB highlights to rendition.annotations
+  useEffect(() => {
+    const rendition = renditionRef.current;
+    if (!rendition || isLoading) return;
+
+    for (const oldCfi of appliedHighlightCfisRef.current) {
+      try {
+        rendition.annotations.remove(oldCfi, 'highlight');
+      } catch {
+        // ignore if view detached
+      }
+    }
+    appliedHighlightCfisRef.current.clear();
+
+    for (const ann of annotations) {
+      if (ann.format !== 'epub' || !ann.cfiRange) continue;
+      try {
+        rendition.annotations.highlight(
+          ann.cfiRange,
+          { id: ann.id },
+          () => {
+            setSelectionDraft({
+              existingId: ann.id,
+              cfiRange: ann.cfiRange as string,
+              quote: ann.quote,
+              color: ann.color,
+              note: ann.note,
+            });
+          },
+          `lumina-epub-hl-${ann.color}`,
+          {
+            fill: HIGHLIGHT_COLORS[ann.color].epubFill,
+            'fill-opacity': '0.45',
+            'mix-blend-mode': settings.theme === 'dark' ? 'screen' : 'multiply',
+          }
+        );
+        appliedHighlightCfisRef.current.add(ann.cfiRange);
+      } catch (e) {
+        console.debug('Failed to render EPUB highlight:', e);
+      }
+    }
+  }, [annotations, isLoading, settings.theme]);
+
+  const handleSaveEpubAnnotation = async (color: HighlightColor, note?: string) => {
+    if (!selectionDraft) return;
+    const now = Date.now();
+
+    if (selectionDraft.existingId) {
+      await updateAnnotation(selectionDraft.existingId, { color, note });
+      const updated = await getAnnotationsByBookId(book.id);
+      setAnnotations(updated);
+      goeyToast.success('Catatan diperbarui');
+    } else {
+      const newAnnotation: Annotation = {
+        id: 'ann-' + now + '-' + Math.random().toString(36).slice(2, 6),
+        bookId: book.id,
+        format: 'epub',
+        color,
+        quote: selectionDraft.quote,
+        note,
+        chapterLabel: currentChapterRef.current || 'Isi Buku',
+        cfiRange: selectionDraft.cfiRange,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await saveAnnotation(newAnnotation);
+      const updated = await getAnnotationsByBookId(book.id);
+      setAnnotations(updated);
+      goeyToast.success('Sorotan disimpan', {
+        description: newAnnotation.chapterLabel,
+      });
+    }
+
+    setSelectionDraft(null);
+  };
+
+  const handleDeleteEpubAnnotation = async () => {
+    if (!selectionDraft?.existingId) return;
+    await removeAnnotation(selectionDraft.existingId);
+    const updated = await getAnnotationsByBookId(book.id);
+    setAnnotations(updated);
+    setSelectionDraft(null);
+    goeyToast.info('Sorotan dihapus');
+  };
 
   // Re-apply visual styles without reloading EPUB
   useEffect(() => {
@@ -473,6 +629,28 @@ export default function EpubReader({ book, onTocLoaded, onLocationChange }: Epub
           <ChevronRight className="w-4 h-4" />
         </button>
       </div>
+
+      {/* Selection / Annotation Popover */}
+      {selectionDraft && (
+        <SelectionPopover
+          quote={selectionDraft.quote}
+          initialColor={selectionDraft.color}
+          initialNote={selectionDraft.note}
+          isEditingExisting={Boolean(selectionDraft.existingId)}
+          onCopy={async () => {
+            try {
+              await navigator.clipboard.writeText(selectionDraft.quote);
+              goeyToast.success('Teks disalin');
+            } catch {
+              goeyToast.error('Gagal menyalin teks');
+            }
+            setSelectionDraft(null);
+          }}
+          onSave={handleSaveEpubAnnotation}
+          onDelete={selectionDraft.existingId ? handleDeleteEpubAnnotation : undefined}
+          onClose={() => setSelectionDraft(null)}
+        />
+      )}
     </div>
   );
 }

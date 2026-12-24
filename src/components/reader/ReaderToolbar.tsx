@@ -1,9 +1,29 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import type { Book, Bookmark, TableOfContentsItem } from '@/types/book';
+import type {
+  Book,
+  Bookmark,
+  HighlightColor,
+  TableOfContentsItem,
+} from '@/types/book';
 import { useReaderStore } from '@/lib/store/useReaderStore';
-import { addBookmark, getBookmarksByBookId, removeBookmark } from '@/lib/db';
+import {
+  addBookmark,
+  getAnnotationsByBookId,
+  getBookmarksByBookId,
+  removeAnnotation,
+  removeBookmark,
+  updateAnnotation,
+} from '@/lib/db';
+import {
+  HIGHLIGHT_COLORS,
+  HIGHLIGHT_COLOR_LIST,
+  annotationToNavigationTarget,
+  filterAnnotations,
+  getAnnotationChapterLabel,
+  getAnnotationChapters,
+} from '@/lib/reader/annotations';
 import {
   bookmarkToNavigationTarget,
   findBookmarkAtCurrentLocation,
@@ -27,6 +47,8 @@ import {
   Lamp,
   BookOpen,
   FileText,
+  Highlighter,
+  Pencil,
 } from 'lucide-react';
 
 interface ReaderToolbarProps {
@@ -57,6 +79,8 @@ export default function ReaderToolbar({
     currentPage,
     currentCfi,
     currentChapterTitle,
+    annotations,
+    setAnnotations,
     requestNavigation,
     isSidebarOpen,
     setSidebarOpen,
@@ -65,6 +89,11 @@ export default function ReaderToolbar({
   } = useReaderStore();
 
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
+  const [annotationColorFilter, setAnnotationColorFilter] = useState<HighlightColor | 'all'>('all');
+  const [annotationChapterFilter, setAnnotationChapterFilter] = useState<string>('all');
+  const [editingAnnotationId, setEditingAnnotationId] = useState<string | null>(null);
+  const [editingNoteText, setEditingNoteText] = useState<string>('');
+  const [editingColor, setEditingColor] = useState<HighlightColor>('amber');
 
   // Load Bookmarks for current book
   const refreshBookmarks = React.useCallback(async () => {
@@ -255,6 +284,27 @@ export default function ReaderToolbar({
               </span>
             </button>
 
+            {/* Annotations / Highlights button */}
+            <button
+              onClick={() => {
+                setActiveSidebarTab('annotations');
+                setSidebarOpen(true);
+              }}
+              title="Sorotan & Catatan"
+              aria-label="Sorotan & Catatan"
+              className="relative p-1.5 sm:p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+            >
+              <Highlighter className="w-4 h-4" />
+              {annotations.length > 0 && (
+                <span
+                  className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full text-[10px] font-bold flex items-center justify-center text-white"
+                  style={{ backgroundColor: 'var(--accent)' }}
+                >
+                  {annotations.length}
+                </span>
+              )}
+            </button>
+
             {/* Settings button */}
             <button
               onClick={() => {
@@ -301,11 +351,11 @@ export default function ReaderToolbar({
             onClick={(e) => e.stopPropagation()}
           >
             {/* Drawer Header */}
-            <div className="flex items-center justify-between pb-4 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
-              <div className="flex items-center gap-1.5 p-1 rounded-xl" style={{ backgroundColor: 'var(--bg-subtle)' }}>
+            <div className="flex items-center justify-between gap-2 pb-4 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="flex items-center gap-1 p-1 rounded-xl overflow-x-auto" style={{ backgroundColor: 'var(--bg-subtle)' }}>
                 <button
                   onClick={() => setActiveSidebarTab('toc')}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold transition-all"
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer"
                   style={{
                     backgroundColor: activeSidebarTab === 'toc' ? 'var(--accent)' : 'transparent',
                     color: activeSidebarTab === 'toc' ? '#ffffff' : 'var(--text-secondary)',
@@ -315,7 +365,7 @@ export default function ReaderToolbar({
                 </button>
                 <button
                   onClick={() => setActiveSidebarTab('bookmarks')}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold transition-all"
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer"
                   style={{
                     backgroundColor: activeSidebarTab === 'bookmarks' ? 'var(--accent)' : 'transparent',
                     color: activeSidebarTab === 'bookmarks' ? '#ffffff' : 'var(--text-secondary)',
@@ -324,8 +374,18 @@ export default function ReaderToolbar({
                   Bookmark ({bookmarks.length})
                 </button>
                 <button
+                  onClick={() => setActiveSidebarTab('annotations')}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer"
+                  style={{
+                    backgroundColor: activeSidebarTab === 'annotations' ? 'var(--accent)' : 'transparent',
+                    color: activeSidebarTab === 'annotations' ? '#ffffff' : 'var(--text-secondary)',
+                  }}
+                >
+                  Catatan ({annotations.length})
+                </button>
+                <button
                   onClick={() => setActiveSidebarTab('settings')}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold transition-all"
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer"
                   style={{
                     backgroundColor: activeSidebarTab === 'settings' ? 'var(--accent)' : 'transparent',
                     color: activeSidebarTab === 'settings' ? '#ffffff' : 'var(--text-secondary)',
@@ -471,6 +531,258 @@ export default function ReaderToolbar({
                   )}
                 </div>
               )}
+
+              {/* TAB: Annotations & Notes */}
+              {activeSidebarTab === 'annotations' && (() => {
+                const chapters = getAnnotationChapters(annotations);
+                const filtered = filterAnnotations(annotations, {
+                  chapter: annotationChapterFilter,
+                  color: annotationColorFilter,
+                });
+
+                return (
+                  <div className="space-y-4">
+                    {/* Filters */}
+                    {annotations.length > 0 && (
+                      <div className="space-y-2.5 pb-3 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
+                        {/* Chapter / Page Filter */}
+                        <div>
+                          <label
+                            htmlFor="annotation-chapter-filter"
+                            className="text-[11px] font-bold uppercase tracking-wider block mb-1"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            Filter Bab / Halaman
+                          </label>
+                          <select
+                            id="annotation-chapter-filter"
+                            value={annotationChapterFilter}
+                            onChange={(e) => setAnnotationChapterFilter(e.target.value)}
+                            className="w-full px-2.5 py-1.5 rounded-xl border text-xs font-semibold focus:outline-none"
+                            style={{
+                              backgroundColor: 'var(--bg-subtle)',
+                              borderColor: 'var(--border-color)',
+                              color: 'var(--text-primary)',
+                            }}
+                          >
+                            <option value="all">Semua Bab / Halaman ({annotations.length})</option>
+                            {chapters.map((ch) => (
+                              <option key={ch} value={ch}>
+                                {ch}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {/* Color Filter */}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => setAnnotationColorFilter('all')}
+                            className="px-2.5 py-1 rounded-full border text-[11px] font-bold transition-colors cursor-pointer"
+                            style={{
+                              backgroundColor:
+                                annotationColorFilter === 'all' ? 'var(--accent)' : 'var(--bg-subtle)',
+                              borderColor:
+                                annotationColorFilter === 'all' ? 'var(--accent)' : 'var(--border-color)',
+                              color:
+                                annotationColorFilter === 'all' ? '#ffffff' : 'var(--text-secondary)',
+                            }}
+                          >
+                            Semua
+                          </button>
+                          {HIGHLIGHT_COLOR_LIST.map((c) => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onClick={() => setAnnotationColorFilter(c.id)}
+                              className="flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold transition-colors cursor-pointer"
+                              style={{
+                                backgroundColor:
+                                  annotationColorFilter === c.id ? 'var(--accent-bg)' : 'var(--bg-subtle)',
+                                borderColor:
+                                  annotationColorFilter === c.id ? 'var(--accent)' : 'var(--border-color)',
+                                color:
+                                  annotationColorFilter === c.id ? 'var(--accent-text)' : 'var(--text-secondary)',
+                              }}
+                            >
+                              <span
+                                className="w-2.5 h-2.5 rounded-full shrink-0"
+                                style={{ backgroundColor: c.swatch }}
+                              />
+                              {c.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Annotation List */}
+                    {filtered.length > 0 ? (
+                      <div className="space-y-2.5">
+                        {filtered.map((ann) => {
+                          const target = annotationToNavigationTarget(ann);
+                          const colorMeta = HIGHLIGHT_COLORS[ann.color];
+                          const isEditing = editingAnnotationId === ann.id;
+
+                          return (
+                            <div
+                              key={ann.id}
+                              className="p-3 rounded-xl border space-y-2"
+                              style={{
+                                backgroundColor: 'var(--bg-subtle)',
+                                borderColor: 'var(--border-color)',
+                              }}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="flex items-center gap-1.5 text-[11px] font-bold" style={{ color: 'var(--text-secondary)' }}>
+                                  <span
+                                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                                    style={{ backgroundColor: colorMeta.swatch }}
+                                  />
+                                  {getAnnotationChapterLabel(ann)}
+                                </span>
+
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (isEditing) {
+                                        setEditingAnnotationId(null);
+                                      } else {
+                                        setEditingAnnotationId(ann.id);
+                                        setEditingNoteText(ann.note || '');
+                                        setEditingColor(ann.color);
+                                      }
+                                    }}
+                                    className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                                    title="Ubah catatan"
+                                    aria-label={`Ubah catatan ${ann.quote.slice(0, 20)}`}
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      await removeAnnotation(ann.id);
+                                      const updated = await getAnnotationsByBookId(book.id);
+                                      setAnnotations(updated);
+                                      goeyToast.info('Sorotan dihapus');
+                                    }}
+                                    className="p-1.5 rounded-lg hover:bg-red-500/10 text-red-600 transition-colors cursor-pointer"
+                                    title="Hapus catatan"
+                                    aria-label={`Hapus catatan ${ann.quote.slice(0, 20)}`}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                disabled={!target}
+                                onClick={() => {
+                                  if (!target) return;
+                                  requestNavigation(target);
+                                  setSidebarOpen(false);
+                                }}
+                                className="w-full text-left text-xs italic px-2.5 py-2 rounded-lg border-l-4 hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                                style={{
+                                  borderLeftColor: colorMeta.swatch,
+                                  color: 'var(--text-primary)',
+                                  backgroundColor: 'var(--bg-surface)',
+                                }}
+                              >
+                                “{ann.quote}”
+                              </button>
+
+                              {!isEditing && ann.note && (
+                                <p className="text-xs font-medium px-1" style={{ color: 'var(--text-secondary)' }}>
+                                  {ann.note}
+                                </p>
+                              )}
+
+                              {isEditing && (
+                                <form
+                                  className="space-y-2 pt-1"
+                                  onSubmit={async (e) => {
+                                    e.preventDefault();
+                                    await updateAnnotation(ann.id, {
+                                      color: editingColor,
+                                      note: editingNoteText.trim() || undefined,
+                                    });
+                                    const updated = await getAnnotationsByBookId(book.id);
+                                    setAnnotations(updated);
+                                    setEditingAnnotationId(null);
+                                    goeyToast.success('Catatan diperbarui');
+                                  }}
+                                >
+                                  <div className="flex items-center gap-1.5">
+                                    {HIGHLIGHT_COLOR_LIST.map((c) => (
+                                      <button
+                                        key={c.id}
+                                        type="button"
+                                        onClick={() => setEditingColor(c.id)}
+                                        aria-label={`Pilih warna ${c.label}`}
+                                        className="w-5 h-5 rounded-full border-2 cursor-pointer"
+                                        style={{
+                                          backgroundColor: c.swatch,
+                                          borderColor:
+                                            editingColor === c.id ? 'var(--text-primary)' : 'transparent',
+                                        }}
+                                      />
+                                    ))}
+                                  </div>
+                                  <textarea
+                                    rows={2}
+                                    value={editingNoteText}
+                                    onChange={(e) => setEditingNoteText(e.target.value)}
+                                    placeholder="Tulis catatan..."
+                                    className="w-full px-2.5 py-1.5 rounded-lg border text-xs focus:outline-none resize-none"
+                                    style={{
+                                      backgroundColor: 'var(--bg-surface)',
+                                      borderColor: 'var(--border-color)',
+                                      color: 'var(--text-primary)',
+                                    }}
+                                  />
+                                  <div className="flex justify-end gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingAnnotationId(null)}
+                                      className="px-2.5 py-1 rounded-lg text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                                    >
+                                      Batal
+                                    </button>
+                                    <button
+                                      type="submit"
+                                      className="px-3 py-1 rounded-lg text-xs font-bold text-white cursor-pointer"
+                                      style={{ backgroundColor: 'var(--accent)' }}
+                                    >
+                                      Simpan
+                                    </button>
+                                  </div>
+                                </form>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="text-center py-14 text-sm space-y-2" style={{ color: 'var(--text-muted)' }}>
+                        <Highlighter className="w-8 h-8 mx-auto opacity-40" />
+                        <p className="font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                          {annotations.length === 0
+                            ? 'Belum ada sorotan atau catatan.'
+                            : 'Tidak ada sorotan yang cocok dengan filter.'}
+                        </p>
+                        <p className="text-xs">
+                          Pilih teks pada halaman buku untuk menyorot atau menulis catatan.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* TAB 3: Visual & Reading Settings */}
               {activeSidebarTab === 'settings' && (
