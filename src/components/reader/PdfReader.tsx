@@ -1,11 +1,22 @@
 'use client';
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import type { Book } from '@/types/book';
-import { updateBookProgress } from '@/lib/db';
+import type { Annotation, Book, HighlightColor, PdfRect } from '@/types/book';
+import {
+  getAnnotationsByBookId,
+  removeAnnotation,
+  saveAnnotation,
+  updateAnnotation,
+  updateBookProgress,
+} from '@/lib/db';
+import {
+  HIGHLIGHT_COLORS,
+  clientRectsToRelativePdfRects,
+} from '@/lib/reader/annotations';
 import { getPdfSpreadState } from '@/lib/reader/navigation';
 import { useReaderStore } from '@/lib/store/useReaderStore';
 import { playPageTurnSound } from '@/lib/audio/soundEffects';
+import SelectionPopover from './SelectionPopover';
 import { goeyToast } from 'goey-toast';
 import {
   ChevronLeft,
@@ -19,6 +30,7 @@ import {
   X,
   Minimize2,
   BookOpen,
+  AlertCircle,
 } from 'lucide-react';
 
 interface PdfReaderProps {
@@ -32,9 +44,14 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
   const pendingScrollRatioRef = useRef<{ x: number; y: number } | null>(null);
   const leftCanvasRef = useRef<HTMLCanvasElement>(null);
   const rightCanvasRef = useRef<HTMLCanvasElement>(null);
+  const leftTextLayerRef = useRef<HTMLDivElement>(null);
+  const rightTextLayerRef = useRef<HTMLDivElement>(null);
   const leftRenderTaskRef = useRef<any>(null);
   const rightRenderTaskRef = useRef<any>(null);
+  const leftTextLayerTaskRef = useRef<{ cancel: () => void } | null>(null);
+  const rightTextLayerTaskRef = useRef<{ cancel: () => void } | null>(null);
   const pdfDocRef = useRef<any>(null);
+  const pdfjsLibRef = useRef<typeof import('pdfjs-dist') | null>(null);
   const onPageChangeRef = useRef(onPageChange);
   onPageChangeRef.current = onPageChange;
 
@@ -50,6 +67,15 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [slideDirection, setSlideDirection] = useState<'next' | 'prev'>('next');
   const [isAnimating, setIsAnimating] = useState<boolean>(false);
+  const [scannedPages, setScannedPages] = useState<Record<number, boolean>>({});
+  const [selectionDraft, setSelectionDraft] = useState<{
+    existingId?: string;
+    pageNumber: number;
+    quote: string;
+    rects: PdfRect[];
+    color?: HighlightColor;
+    note?: string;
+  } | null>(null);
 
   // Jump to Page Popover State
   const [isJumpOpen, setIsJumpOpen] = useState<boolean>(false);
@@ -64,6 +90,9 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
     toggleTwoPageSpread,
     setTotalPages: setStoreTotalPages,
     setCurrentPage: setStoreCurrentPage,
+    annotations,
+    setAnnotations,
+    setIsCurrentPdfPageScanned,
     navigationRequest,
     clearNavigationRequest,
   } = useReaderStore();
@@ -123,6 +152,7 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
       setIsLoading(true);
       try {
         const pdfjs = await import('pdfjs-dist');
+        pdfjsLibRef.current = pdfjs;
         if (typeof window !== 'undefined' && !pdfjs.GlobalWorkerOptions.workerSrc) {
           pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
         }
@@ -195,6 +225,19 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
     };
   }, [book, setStoreTotalPages, settings.twoPageSpread]);
 
+  // Load saved annotations for this book
+  useEffect(() => {
+    let cancelled = false;
+    getAnnotationsByBookId(book.id).then((list) => {
+      if (!cancelled) {
+        setAnnotations(list);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [book.id, setAnnotations]);
+
   // Handle responsive resize scale re-calculation on spread change
   useEffect(() => {
     if (!isLoading && pdfDocRef.current) {
@@ -202,12 +245,22 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
     }
   }, [settings.twoPageSpread, isLoading, adjustScaleToFit]);
 
-  // Render a single PDF page into a designated canvas
+  // Sync scanned-page indicator for visible pages
+  useEffect(() => {
+    const leftScanned = scannedPages[leftPage] === true;
+    const rightScanned = rightPage ? scannedPages[rightPage] === true : true;
+    const isScanned = isTwoPage ? leftScanned && rightScanned : leftScanned;
+    setIsCurrentPdfPageScanned(isScanned);
+  }, [scannedPages, leftPage, rightPage, isTwoPage, setIsCurrentPdfPageScanned]);
+
+  // Render a single PDF page into a designated canvas + aligned TextLayer
   const renderPageToCanvas = useCallback(
     async (
       pageNum: number,
       canvas: HTMLCanvasElement | null,
-      taskRef: React.MutableRefObject<any>
+      taskRef: React.MutableRefObject<any>,
+      textLayerEl: HTMLDivElement | null,
+      textLayerTaskRef: React.MutableRefObject<{ cancel: () => void } | null>
     ) => {
       if (!pdfDocRef.current || !canvas) return;
 
@@ -218,6 +271,15 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
           console.debug(e);
         }
         taskRef.current = null;
+      }
+
+      if (textLayerTaskRef.current) {
+        try {
+          textLayerTaskRef.current.cancel();
+        } catch (e) {
+          console.debug(e);
+        }
+        textLayerTaskRef.current = null;
       }
 
       try {
@@ -246,6 +308,36 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
         taskRef.current = task;
         await task.promise;
         taskRef.current = null;
+
+        // Render aligned PDF TextLayer & detect scanned pages
+        if (textLayerEl && pdfjsLibRef.current) {
+          textLayerEl.innerHTML = '';
+          textLayerEl.style.width = `${Math.floor(viewport.width)}px`;
+          textLayerEl.style.height = `${Math.floor(viewport.height)}px`;
+          textLayerEl.style.setProperty('--total-scale-factor', String(viewport.scale));
+
+          const textContent = await page.getTextContent();
+          const hasText = Array.isArray(textContent?.items)
+            ? textContent.items.some(
+                (item: { str?: string }) => typeof item?.str === 'string' && item.str.trim().length > 0
+              )
+            : false;
+
+          setScannedPages((prev) =>
+            prev[pageNum] === !hasText ? prev : { ...prev, [pageNum]: !hasText }
+          );
+
+          if (hasText && pdfjsLibRef.current.TextLayer) {
+            const textLayer = new pdfjsLibRef.current.TextLayer({
+              textContentSource: textContent,
+              container: textLayerEl,
+              viewport,
+            });
+            textLayerTaskRef.current = textLayer;
+            await textLayer.render();
+            textLayerTaskRef.current = null;
+          }
+        }
       } catch (err: any) {
         if (err?.name !== 'RenderingCancelledException') {
           console.error(`PDF Page ${pageNum} render error:`, err);
@@ -276,15 +368,31 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
 
       if (isTwoPage) {
         Promise.all([
-          renderPageToCanvas(leftPage, leftCanvasRef.current, leftRenderTaskRef),
+          renderPageToCanvas(
+            leftPage,
+            leftCanvasRef.current,
+            leftRenderTaskRef,
+            leftTextLayerRef.current,
+            leftTextLayerTaskRef
+          ),
           rightPage
-            ? renderPageToCanvas(rightPage, rightCanvasRef.current, rightRenderTaskRef)
+            ? renderPageToCanvas(
+                rightPage,
+                rightCanvasRef.current,
+                rightRenderTaskRef,
+                rightTextLayerRef.current,
+                rightTextLayerTaskRef
+              )
             : Promise.resolve(),
         ]).then(restoreScrollCenter);
       } else {
-        renderPageToCanvas(currentPage, leftCanvasRef.current, leftRenderTaskRef).then(
-          restoreScrollCenter
-        );
+        renderPageToCanvas(
+          currentPage,
+          leftCanvasRef.current,
+          leftRenderTaskRef,
+          leftTextLayerRef.current,
+          leftTextLayerTaskRef
+        ).then(restoreScrollCenter);
       }
     }
   }, [currentPage, leftPage, rightPage, isTwoPage, isLoading, renderPageToCanvas]);
@@ -473,7 +581,10 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
     const dy = e.changedTouches[0].clientY - touchStartRef.current.y;
     touchStartRef.current = null;
 
-    // Do not swipe-flip pages while the user is zoomed in and panning horizontally
+    // Do not swipe-flip pages while the user is selecting text or zoomed in horizontally
+    const sel = typeof window !== 'undefined' ? window.getSelection() : null;
+    if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return;
+
     const stage = stageRef.current;
     const isHorizontallyZoomed = stage ? stage.scrollWidth > stage.clientWidth + 6 : false;
     if (isHorizontallyZoomed) return;
@@ -484,7 +595,123 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
     }
   };
 
-  const handleSingleCanvasTap = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const handleTextSelectionCheck = useCallback(
+    (pageNumber: number, textLayerEl: HTMLDivElement | null) => {
+      if (!textLayerEl || typeof window === 'undefined') return;
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
+
+      const quote = sel.toString().trim();
+      if (!quote) return;
+
+      const range = sel.getRangeAt(0);
+      if (!textLayerEl.contains(range.commonAncestorContainer)) return;
+
+      const rects = clientRectsToRelativePdfRects(
+        Array.from(range.getClientRects()),
+        textLayerEl.getBoundingClientRect()
+      );
+      if (rects.length === 0) return;
+
+      setSelectionDraft({
+        pageNumber,
+        quote,
+        rects,
+      });
+    },
+    []
+  );
+
+  const handleSavePdfAnnotation = async (color: HighlightColor, note?: string) => {
+    if (!selectionDraft) return;
+    const now = Date.now();
+
+    if (selectionDraft.existingId) {
+      await updateAnnotation(selectionDraft.existingId, { color, note });
+      const updated = await getAnnotationsByBookId(book.id);
+      setAnnotations(updated);
+      goeyToast.success('Catatan diperbarui');
+    } else {
+      const newAnnotation: Annotation = {
+        id: 'ann-' + now + '-' + Math.random().toString(36).slice(2, 6),
+        bookId: book.id,
+        format: 'pdf',
+        color,
+        quote: selectionDraft.quote,
+        note,
+        chapterLabel: `Halaman ${selectionDraft.pageNumber}`,
+        pageNumber: selectionDraft.pageNumber,
+        rects: selectionDraft.rects,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await saveAnnotation(newAnnotation);
+      const updated = await getAnnotationsByBookId(book.id);
+      setAnnotations(updated);
+      goeyToast.success('Sorotan disimpan', {
+        description: `Halaman ${selectionDraft.pageNumber}`,
+      });
+    }
+
+    window.getSelection()?.removeAllRanges();
+    setSelectionDraft(null);
+  };
+
+  const handleDeletePdfAnnotation = async () => {
+    if (!selectionDraft?.existingId) return;
+    await removeAnnotation(selectionDraft.existingId);
+    const updated = await getAnnotationsByBookId(book.id);
+    setAnnotations(updated);
+    setSelectionDraft(null);
+    goeyToast.info('Sorotan dihapus');
+  };
+
+  const renderHighlightLayer = (pageNumber: number) => {
+    const pageHighlights = annotations.filter(
+      (a) => a.format === 'pdf' && a.pageNumber === pageNumber && a.rects?.length
+    );
+    if (pageHighlights.length === 0) return null;
+
+    return (
+      <div className="absolute inset-0 pointer-events-none z-[12]">
+        {pageHighlights.map((ann) =>
+          ann.rects?.map((r, idx) => (
+            <button
+              key={`${ann.id}-${idx}`}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectionDraft({
+                  existingId: ann.id,
+                  pageNumber,
+                  quote: ann.quote,
+                  rects: ann.rects || [],
+                  color: ann.color,
+                  note: ann.note,
+                });
+              }}
+              aria-label={`Sorotan: ${ann.quote}`}
+              className="absolute pointer-events-auto rounded-[2px] cursor-pointer transition-opacity hover:opacity-85"
+              style={{
+                left: `${r.x * 100}%`,
+                top: `${r.y * 100}%`,
+                width: `${r.width * 100}%`,
+                height: `${r.height * 100}%`,
+                backgroundColor: HIGHLIGHT_COLORS[ann.color].fill,
+              }}
+            />
+          ))
+        )}
+      </div>
+    );
+  };
+
+  const handleSingleCanvasTap = (e: React.MouseEvent<HTMLElement>) => {
+    const sel = typeof window !== 'undefined' ? window.getSelection() : null;
+    if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
+      return;
+    }
+
     const stage = stageRef.current;
     const isZoomed = stage
       ? stage.scrollWidth > stage.clientWidth + 6 || stage.scrollHeight > stage.clientHeight + 6
@@ -552,6 +779,27 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
           </p>
         </div>
       )}
+
+      {/* Scanned PDF Notice (no text layer available) */}
+      {!isLoading &&
+        (isTwoPage
+          ? scannedPages[leftPage] === true && (!rightPage || scannedPages[rightPage] === true)
+          : scannedPages[currentPage] === true) && (
+          <div
+            role="status"
+            className="fixed top-14 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-xl border text-[11px] font-semibold shadow-md backdrop-blur-md max-w-[92vw]"
+            style={{
+              backgroundColor: 'var(--bg-surface-elevated)',
+              borderColor: 'var(--border-color)',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            <AlertCircle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+            <span>
+              PDF hasil pindai (tanpa lapisan teks) — seleksi & sorotan teks tidak tersedia.
+            </span>
+          </div>
+        )}
 
       {/* Main Reading Stage — scrollable when zoomed in, centered when fit */}
       <div
@@ -622,12 +870,17 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
               {/* Book Spine crease shadow on left */}
               <div className="absolute inset-y-0 left-0 w-5 pointer-events-none bg-gradient-to-r from-black/20 via-black/5 to-transparent z-10" />
 
-              {/* Canvas */}
-              <canvas
-                ref={leftCanvasRef}
-                className="block cursor-pointer"
+              {/* Canvas + Highlight Overlay + Aligned TextLayer */}
+              <div
+                className="relative"
                 onClick={handleSingleCanvasTap}
-              />
+                onMouseUp={() => handleTextSelectionCheck(currentPage, leftTextLayerRef.current)}
+                onTouchEnd={() => handleTextSelectionCheck(currentPage, leftTextLayerRef.current)}
+              >
+                <canvas ref={leftCanvasRef} className="block cursor-pointer" />
+                {renderHighlightLayer(currentPage)}
+                <div ref={leftTextLayerRef} className="pdf-text-layer absolute inset-0 select-text z-[15]" />
+              </div>
             </div>
           </div>
         ) : (
@@ -659,11 +912,21 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
               {/* Left page inner spine shadow (right side of left page) */}
               <div className="absolute inset-y-0 right-0 w-8 pointer-events-none bg-gradient-to-l from-black/20 via-black/5 to-transparent z-10" />
 
-              <canvas
-                ref={leftCanvasRef}
-                className="block cursor-pointer"
-                onClick={handlePrevPage}
-              />
+              <div
+                className="relative"
+                onClick={(e) => {
+                  const sel = typeof window !== 'undefined' ? window.getSelection() : null;
+                  if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return;
+                  e.stopPropagation();
+                  handlePrevPage();
+                }}
+                onMouseUp={() => handleTextSelectionCheck(leftPage, leftTextLayerRef.current)}
+                onTouchEnd={() => handleTextSelectionCheck(leftPage, leftTextLayerRef.current)}
+              >
+                <canvas ref={leftCanvasRef} className="block cursor-pointer" />
+                {renderHighlightLayer(leftPage)}
+                <div ref={leftTextLayerRef} className="pdf-text-layer absolute inset-0 select-text z-[15]" />
+              </div>
 
               {/* Subtle page number stamp at bottom of left page */}
               <div className="absolute bottom-2 left-4 text-[10px] font-mono text-black/40 pointer-events-none select-none">
@@ -691,11 +954,21 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
 
               {rightPage ? (
                 <>
-                  <canvas
-                    ref={rightCanvasRef}
-                    className="block cursor-pointer"
-                    onClick={handleNextPage}
-                  />
+                  <div
+                    className="relative"
+                    onClick={(e) => {
+                      const sel = typeof window !== 'undefined' ? window.getSelection() : null;
+                      if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return;
+                      e.stopPropagation();
+                      handleNextPage();
+                    }}
+                    onMouseUp={() => handleTextSelectionCheck(rightPage, rightTextLayerRef.current)}
+                    onTouchEnd={() => handleTextSelectionCheck(rightPage, rightTextLayerRef.current)}
+                  >
+                    <canvas ref={rightCanvasRef} className="block cursor-pointer" />
+                    {renderHighlightLayer(rightPage)}
+                    <div ref={rightTextLayerRef} className="pdf-text-layer absolute inset-0 select-text z-[15]" />
+                  </div>
                   {/* Subtle page number stamp at bottom of right page */}
                   <div className="absolute bottom-2 right-4 text-[10px] font-mono text-black/40 pointer-events-none select-none">
                     {rightPage}
@@ -982,6 +1255,32 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Selection / Annotation Popover */}
+      {selectionDraft && (
+        <SelectionPopover
+          quote={selectionDraft.quote}
+          initialColor={selectionDraft.color}
+          initialNote={selectionDraft.note}
+          isEditingExisting={Boolean(selectionDraft.existingId)}
+          onCopy={async () => {
+            try {
+              await navigator.clipboard.writeText(selectionDraft.quote);
+              goeyToast.success('Teks disalin');
+            } catch {
+              goeyToast.error('Gagal menyalin teks');
+            }
+            window.getSelection()?.removeAllRanges();
+            setSelectionDraft(null);
+          }}
+          onSave={handleSavePdfAnnotation}
+          onDelete={selectionDraft.existingId ? handleDeletePdfAnnotation : undefined}
+          onClose={() => {
+            window.getSelection()?.removeAllRanges();
+            setSelectionDraft(null);
+          }}
+        />
       )}
     </div>
   );

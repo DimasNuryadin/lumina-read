@@ -51,6 +51,30 @@ export interface TableOfContentsItem {
   subitems?: TableOfContentsItem[];
 }
 
+export type HighlightColor = 'amber' | 'emerald' | 'sky' | 'rose';
+
+export interface PdfRect {
+  x: number; // 0..1 relative to page width
+  y: number; // 0..1 relative to page height
+  width: number; // 0..1 relative to page width
+  height: number; // 0..1 relative to page height
+}
+
+export interface Annotation {
+  id: string;
+  bookId: string;
+  format: BookFormat;
+  color: HighlightColor;
+  quote: string;
+  note?: string;
+  chapterLabel?: string;
+  cfiRange?: string; // EPUB CFI range
+  pageNumber?: number; // PDF 1-indexed page number
+  rects?: PdfRect[]; // Relative page coordinates for PDF
+  createdAt: number;
+  updatedAt: number;
+}
+
 export type NavigationTarget =
   | { format: 'pdf'; page: number }
   | { format: 'epub'; target: string };
