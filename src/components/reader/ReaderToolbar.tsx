@@ -32,6 +32,7 @@ import {
 } from '@/lib/reader/navigation';
 import { positionEntryToNavigationTarget } from '@/lib/reader/positionHistory';
 import { READER_SHORTCUTS_LIST, resolveReaderShortcut } from '@/lib/reader/shortcuts';
+import AiReaderModal from './AiReaderModal';
 import { goeyToast } from 'goey-toast';
 import {
   ArrowLeft,
@@ -60,6 +61,7 @@ import {
   AlertCircle,
   History,
   Keyboard,
+  Bot,
 } from 'lucide-react';
 
 interface ReaderToolbarProps {
@@ -118,6 +120,7 @@ export default function ReaderToolbar({
 
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [isShortcutHelpOpen, setIsShortcutHelpOpen] = useState<boolean>(false);
+  const [isAiReaderModalOpen, setIsAiReaderModalOpen] = useState<boolean>(false);
   const [annotationColorFilter, setAnnotationColorFilter] = useState<HighlightColor | 'all'>('all');
   const [annotationChapterFilter, setAnnotationChapterFilter] = useState<string>('all');
   const [editingAnnotationId, setEditingAnnotationId] = useState<string | null>(null);
@@ -525,6 +528,16 @@ export default function ReaderToolbar({
               className="hidden sm:flex p-1.5 sm:p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
             >
               <Keyboard className="w-4 h-4" />
+            </button>
+
+            {/* Optional AI Assistant button (L8b) */}
+            <button
+              onClick={() => setIsAiReaderModalOpen(true)}
+              title="Asisten Baca AI (Opsional)"
+              aria-label="Asisten Baca AI"
+              className="p-1.5 sm:p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+            >
+              <Bot className="w-4 h-4" />
             </button>
 
             {/* Zen Mode / Fullscreen Toggle */}
@@ -1892,6 +1905,14 @@ export default function ReaderToolbar({
           </div>
         </div>
       )}
+
+      <AiReaderModal
+        isOpen={isAiReaderModalOpen}
+        book={book}
+        annotations={annotations}
+        onClose={() => setIsAiReaderModalOpen(false)}
+        onNavigateToSource={(target) => requestNavigation(target)}
+      />
     </>
   );
 }
