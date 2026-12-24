@@ -34,6 +34,7 @@ import {
 } from '@/lib/knowledge/markdownExport';
 import type { QuoteCardInput } from '@/lib/knowledge/quoteCard';
 import QuoteCardModal from './QuoteCardModal';
+import NotionExportModal from './NotionExportModal';
 import { goeyToast } from 'goey-toast';
 import {
   BookOpen,
@@ -78,6 +79,7 @@ export default function KnowledgeLibraryModal({
   const [activeView, setActiveView] = useState<'items' | 'summaries' | 'flashcards'>('items');
   const [flippedCardIds, setFlippedCardIds] = useState<Record<string, boolean>>({});
   const [quoteCardInput, setQuoteCardInput] = useState<QuoteCardInput | null>(null);
+  const [isNotionModalOpen, setIsNotionModalOpen] = useState<boolean>(false);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -373,6 +375,20 @@ export default function KnowledgeLibraryModal({
               >
                 <FileDown className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
                 <span>Ekspor Obsidian (.zip)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsNotionModalOpen(true)}
+                aria-label="Ekspor ke Notion"
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-color)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <ArrowUpRight className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+                <span>Ekspor Notion</span>
               </button>
             </div>
 
@@ -787,6 +803,13 @@ export default function KnowledgeLibraryModal({
         isOpen={Boolean(quoteCardInput)}
         cardInput={quoteCardInput}
         onClose={() => setQuoteCardInput(null)}
+      />
+
+      <NotionExportModal
+        isOpen={isNotionModalOpen}
+        books={activeBooks}
+        annotations={annotations}
+        onClose={() => setIsNotionModalOpen(false)}
       />
     </div>
   );
