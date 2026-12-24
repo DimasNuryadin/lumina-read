@@ -11,6 +11,7 @@ import type {
   Collection,
   ReaderSettings,
   ReadingPositionEntry,
+  ReadingStatRecord,
 } from '@/types/book';
 
 export const BACKUP_SCHEMA_VERSION = 2;
@@ -44,6 +45,7 @@ export interface BackupManifest {
   bookmarks: Bookmark[];
   annotations: Annotation[];
   collections?: Collection[];
+  readingStats?: ReadingStatRecord[];
   userSettings?: Partial<ReaderSettings>;
 }
 
@@ -98,11 +100,12 @@ function getMimeTypeForFormat(format: BookFormat): string {
  * Computes scope and size summary before exporting a local backup archive.
  */
 export async function getBackupExportSummary(): Promise<BackupExportSummary> {
-  const [books, bookmarks, annotations, collections] = await Promise.all([
+  const [books, bookmarks, annotations, collections, readingStats] = await Promise.all([
     db.books.toArray(),
     db.bookmarks.toArray(),
     db.annotations.toArray(),
     db.collections.toArray(),
+    db.readingStats.toArray(),
   ]);
 
   const totalBinaryBytes = books.reduce(
@@ -132,11 +135,12 @@ export async function exportBackupArchive(): Promise<{
   filename: string;
   summary: BackupExportSummary;
 }> {
-  const [books, bookmarks, annotations, collections] = await Promise.all([
+  const [books, bookmarks, annotations, collections, readingStats] = await Promise.all([
     db.books.toArray(),
     db.bookmarks.toArray(),
     db.annotations.toArray(),
     db.collections.toArray(),
+    db.readingStats.toArray(),
   ]);
 
   const zip = new JSZip();
@@ -178,12 +182,13 @@ export async function exportBackupArchive(): Promise<{
   const manifest: BackupManifest = {
     app: 'lumina-read',
     schemaVersion: BACKUP_SCHEMA_VERSION,
-    dbVersion: 3,
+    dbVersion: 4,
     exportedAt: Date.now(),
     books: manifestBooks,
     bookmarks,
     annotations,
     collections,
+    readingStats,
     userSettings,
   };
 
@@ -408,7 +413,10 @@ export async function restoreBackupArchive(
   let addedBookmarks = 0;
   let addedAnnotations = 0;
 
-  await db.transaction('rw', db.books, db.bookmarks, db.annotations, db.collections, async () => {
+  await db.transaction(
+    'rw',
+    [db.books, db.bookmarks, db.annotations, db.collections, db.readingStats],
+    async () => {
     const bookIdMap = new Map<string, string>();
     const collectionIdMap = new Map<string, string>();
 
@@ -611,6 +619,34 @@ export async function restoreBackupArchive(
       addedAnnotations++;
     }
 
+    // Restore reading stats (L4b)
+    const incomingStats = Array.isArray(inspected.manifest.readingStats)
+      ? inspected.manifest.readingStats
+      : [];
+    if (options.mode === 'replace') {
+      await db.readingStats.clear();
+    }
+    for (const stat of incomingStats) {
+      if (options.signal?.aborted) {
+        throw new Error('Pemulihan dibatalkan.');
+      }
+      const mappedBookId = bookIdMap.get(stat.bookId);
+      if (!mappedBookId || !stat.dateKey) continue;
+      const statId = `${mappedBookId}::${stat.dateKey}`;
+      const existingStat =
+        options.mode === 'merge' ? await db.readingStats.get(statId) : undefined;
+      await db.readingStats.put({
+        id: statId,
+        bookId: mappedBookId,
+        dateKey: stat.dateKey,
+        activeSeconds: Math.max(
+          existingStat?.activeSeconds ?? 0,
+          Math.max(0, stat.activeSeconds || 0)
+        ),
+        updatedAt: Math.max(existingStat?.updatedAt ?? 0, stat.updatedAt || Date.now()),
+      });
+    }
+
     if (options.onBeforeCommit) {
       await options.onBeforeCommit();
     }
@@ -630,6 +666,9 @@ export async function restoreBackupArchive(
     if (typeof s.lineHeight === 'number') store.setLineHeight(s.lineHeight);
     if (s.pageTurnAnimation) store.setPageTurnAnimation(s.pageTurnAnimation);
     if (s.pdfDarkModeStyle) store.setPdfDarkModeStyle(s.pdfDarkModeStyle);
+    if (typeof s.dailyGoalMinutes === 'number') {
+      store.setDailyGoalMinutes(s.dailyGoalMinutes);
+    }
   }
 
   return {

@@ -379,3 +379,19 @@ export async function getAllBookStatsMap(): Promise<Record<string, BookStatsSumm
 
   return map;
 }
+
+export async function getAllReadingStats(): Promise<ReadingStatRecord[]> {
+  try {
+    return await db.readingStats.toArray();
+  } catch (error) {
+    console.error('Failed to get reading stats:', error);
+    return [];
+  }
+}
+
+/**
+ * Resets ONLY reading statistics without deleting books, progress, bookmarks, or notes.
+ */
+export async function resetReadingStats(): Promise<void> {
+  await db.readingStats.clear();
+}
