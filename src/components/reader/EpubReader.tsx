@@ -142,6 +142,7 @@ export default function EpubReader({
     settings,
     readingMode,
     setCurrentCfi,
+    currentChapterTitle,
     setCurrentChapterTitle,
     annotations,
     setAnnotations,
@@ -761,6 +762,9 @@ export default function EpubReader({
       {selectionDraft && (
         <SelectionPopover
           quote={selectionDraft.quote}
+          bookTitle={book.title}
+          author={book.author}
+          locationLabel={currentChapterTitle || undefined}
           initialColor={selectionDraft.color}
           initialNote={selectionDraft.note}
           isEditingExisting={Boolean(selectionDraft.existingId)}
