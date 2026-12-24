@@ -28,6 +28,14 @@ export interface BookReadingPreferences {
   manualCropInsets?: CropInsets;
 }
 
+export interface ReadingPositionEntry {
+  id: string;
+  location: string | number;
+  label: string;
+  progress: number;
+  timestamp: number;
+}
+
 export interface Book {
   id: string;
   title: string;
@@ -41,6 +49,7 @@ export interface Book {
   currentLocation: string | number; // page number (PDF) or CFI string (EPUB)
   readingProgress: number; // 0 to 100 percentage
   preferences?: BookReadingPreferences;
+  positionHistory?: ReadingPositionEntry[]; // Last 5 reading positions
   createdAt: number;
   lastReadAt: number;
 }

@@ -9,6 +9,7 @@ import type {
   Bookmark,
   BookReadingPreferences,
   ReaderSettings,
+  ReadingPositionEntry,
 } from '@/types/book';
 
 export const BACKUP_SCHEMA_VERSION = 1;
@@ -26,6 +27,7 @@ export interface BackupBookManifestEntry {
   currentLocation: string | number;
   readingProgress: number;
   preferences?: BookReadingPreferences;
+  positionHistory?: ReadingPositionEntry[];
   createdAt: number;
   lastReadAt: number;
 }
@@ -152,6 +154,7 @@ export async function exportBackupArchive(): Promise<{
       currentLocation: book.currentLocation,
       readingProgress: book.readingProgress,
       preferences: book.preferences,
+      positionHistory: book.positionHistory,
       createdAt: book.createdAt,
       lastReadAt: book.lastReadAt,
     });
@@ -416,6 +419,7 @@ export async function restoreBackupArchive(
           currentLocation: e.currentLocation,
           readingProgress: e.readingProgress,
           preferences: e.preferences,
+          positionHistory: e.positionHistory,
           createdAt: e.createdAt,
           lastReadAt: e.lastReadAt,
         });
@@ -442,6 +446,7 @@ export async function restoreBackupArchive(
               readingProgress: e.readingProgress,
               currentLocation: e.currentLocation,
               preferences: e.preferences ?? existing.preferences,
+              positionHistory: e.positionHistory ?? existing.positionHistory,
               lastReadAt: e.lastReadAt,
             });
           }
@@ -469,6 +474,7 @@ export async function restoreBackupArchive(
           currentLocation: e.currentLocation,
           readingProgress: e.readingProgress,
           preferences: e.preferences,
+          positionHistory: e.positionHistory,
           createdAt: e.createdAt,
           lastReadAt: e.lastReadAt,
         });

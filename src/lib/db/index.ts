@@ -1,6 +1,12 @@
 import Dexie, { type Table } from 'dexie';
 import { computeBlobSha256 } from '@/lib/backup/hash';
-import type { Annotation, Book, Bookmark, BookReadingPreferences } from '@/types/book';
+import type {
+  Annotation,
+  Book,
+  Bookmark,
+  BookReadingPreferences,
+  ReadingPositionEntry,
+} from '@/types/book';
 
 export class LuminaDatabase extends Dexie {
   books!: Table<Book, string>;
@@ -90,6 +96,13 @@ export async function updateBookPreferences(
       ...preferences,
     },
   });
+}
+
+export async function updateBookPositionHistory(
+  id: string,
+  positionHistory: ReadingPositionEntry[]
+): Promise<void> {
+  await db.books.update(id, { positionHistory });
 }
 
 export async function deleteBook(id: string): Promise<void> {
