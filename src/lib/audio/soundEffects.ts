@@ -1,59 +1,57 @@
 /**
- * Web Audio API procedural sound generator
- * Synthesizes a subtle, realistic paper page-turn sound with zero external audio assets.
+ * Reusable single-instance audio player for realistic paper page-turn sound.
+ * Uses local asset `/audio/page-turn.mp3` (cached offline by Service Worker)
+ * with cooldown to prevent overlapping playback on rapid taps.
  */
-let audioCtx: AudioContext | null = null;
+let sharedAudio: HTMLAudioElement | null = null;
+let lastPlayTimestamp = -Infinity;
+const SOUND_COOLDOWN_MS = 180;
 
-function getAudioContext(): AudioContext | null {
-  if (typeof window === 'undefined') return null;
-  if (!audioCtx) {
-    const AudioContextClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (AudioContextClass) {
-      audioCtx = new AudioContextClass();
-    }
+function getSharedAudio(): HTMLAudioElement | null {
+  if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+  if (!sharedAudio) {
+    sharedAudio = new Audio('/audio/page-turn.mp3');
+    sharedAudio.preload = 'auto';
+    sharedAudio.volume = 0.65;
   }
-  if (audioCtx && audioCtx.state === 'suspended') {
-    audioCtx.resume();
-  }
-  return audioCtx;
+  return sharedAudio;
 }
 
+/**
+ * Warms up the shared audio element after user gesture without forcing playback.
+ */
+export function preparePageTurnSound(): void {
+  const audio = getSharedAudio();
+  if (audio && audio.readyState === 0) {
+    try {
+      audio.load();
+    } catch {
+      // Ignore load errors on restricted environments
+    }
+  }
+}
+
+/**
+ * Plays a single paper rustle sound if cooldown has elapsed.
+ * Never throws or blocks page navigation if playback is rejected or offline asset fails.
+ */
 export function playPageTurnSound(): void {
   try {
-    const ctx = getAudioContext();
-    if (!ctx) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - lastPlayTimestamp < SOUND_COOLDOWN_MS) return;
 
-    // Buffer of white noise
-    const bufferSize = ctx.sampleRate * 0.12; // 120ms duration
-    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
+    const audio = getSharedAudio();
+    if (!audio) return;
 
-    for (let i = 0; i < bufferSize; i++) {
-      // Noise with gentle decay
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.35));
+    lastPlayTimestamp = now;
+    audio.currentTime = 0;
+    const playResult = audio.play();
+    if (playResult && typeof playResult.catch === 'function') {
+      playResult.catch(() => {
+        // Autoplay policy or missing asset must never block navigation
+      });
     }
-
-    const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
-
-    // Bandpass filter to mimic paper friction texture
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(1400, ctx.currentTime);
-    filter.Q.setValueAtTime(1.8, ctx.currentTime);
-
-    // Gain envelope
-    const gainNode = ctx.createGain();
-    gainNode.gain.setValueAtTime(0.01, ctx.currentTime);
-    gainNode.gain.linearRampToValueAtTime(0.08, ctx.currentTime + 0.02);
-    gainNode.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
-
-    noise.connect(filter);
-    filter.connect(gainNode);
-    gainNode.connect(ctx.destination);
-
-    noise.start();
-  } catch (e) {
-    console.debug('Paper turn audio effect could not play:', e);
+  } catch {
+    // Ignore audio errors
   }
 }

@@ -1,0 +1,36 @@
+# LuminaRead — Project Progress Tracker
+
+Dokumen ini melacak seluruh progres pengembangan LuminaRead dari **P1** hingga **L8**, termasuk **P4b (Mobile-First & Realistic Physical Book)** dan **Uji Gabungan A–C**, sesuai gabungan [docs/LuminaRead-Roadmap.md](docs/LuminaRead-Roadmap.md), [docs/LuminaRead-Panduan-Lanjutan.md](docs/LuminaRead-Panduan-Lanjutan.md), dan [docs/LuminaRead-Mobile-First.md](docs/LuminaRead-Mobile-First.md).
+
+---
+
+## Ringkasan Status
+
+| Tahap | Cakupan | Status | Bukti Uji / Catatan |
+|---|---|---|---|
+| **P1** | Navigasi daftar isi EPUB, bookmark CFI/halaman, stabilitas progres, akhir PDF genap 2 halaman | **Lulus** | `navigation.test.ts` (6/6), verifikasi browser P1, ter-merge ke `main` (`c9f9519`) |
+| **P2** | Lapisan teks PDF, seleksi/salin, sorotan warna & catatan, filter, deteksi PDF pindai, Dexie v2 | **Lulus** | `annotations.test.ts` (4/4 incl. migrasi v1→v2), verifikasi browser P2, ter-merge ke `main` |
+| **P3** | Pencarian isi buku bertahap (PDF & EPUB), pembatalan `AbortSignal`, kembali ke posisi awal, offline | **Lulus** | `search.test.ts` (5/5), verifikasi browser P3 (online & offline), ter-merge ke `main` |
+| **P4** | Gulir kontinu PDF (virtualisasi ±2) & EPUB, Fit Page/Width, Auto/Manual Crop, preferensi per buku | **Lulus** | `pdfLayout.test.ts` (5/5), verifikasi browser P4 + `390×844` + regresi P1–P3, ter-merge ke `main` |
+| **P5** | Ekspor `.zip` berversi + biner utuh, validasi & cek kapasitas, deteksi duplikat SHA-256, restore transaksional | **Lulus** | `archive.test.ts` (3/3), verifikasi browser P5 (DB kosong offline, arsip rusak, anti-duplikat), ter-merge ke `main` |
+| **P4b** | Mobile-first (`320–430px`), buku fisik (ketebalan dinamis, lipatan mengikuti jari, `page-turn.mp3`, adaptive perf), 4 mode baca PDF & EPUB | **Lulus (Simulasi Desktop & Mobile)** | `bookPhysics.test.ts` (4/4), MP3 `4,076` B, verifikasi `320×640` & `390×844` + 4 mode PDF & EPUB; perangkat HP fisik belum diuji |
+| **Uji Gabungan A** | End-to-end EPUB + PDF (P1–P5 + P4b) offline & pulihkan di profil uji kosong | **Lulus** | Ekspor `.zip` (`33,836` B, 9 buku, 8 bookmark, 7 catatan), hapus DB, pulihkan offline, verifikasi isi & lokasi |
+| **L1 (L1a–L1c)** | Riwayat 5 posisi, indikator kapasitas & peringatan, folder/koleksi/tempat sampah/pulihkan | **Belum dimulai** | — |
+| **L2 (L2a)** | Feedback Center (bug/fitur/rating/voting via templat GitHub Issues tanpa lampiran otomatis isi buku/identitas) | **Belum dimulai** | — |
+| **L3 (L3a–L3c)** | Study Mode (menu seleksi terpadu: kamus, terjemahan, bagikan, TTS/Baca Nyaring, pintasan keyboard, aksesibilitas, PDF reflow) | **Belum dimulai** | — |
+| **L4 (L4a–L4b)** | Statistik membaca aktif (anti-double tab), estimasi sisa waktu, target harian, streak, backup & reset | **Belum dimulai** | — |
+| **L5 (L5a–L5c)** | Personal Knowledge Library (pencarian lintas buku/catatan, ekspor Markdown/Obsidian, kartu kutipan, flashcard & ulasan berkala) | **Belum dimulai** | — |
+| **Uji Gabungan B** | End-to-end Study Mode (7 aksi), pencarian lintas buku, flashcard, ekspor Markdown, statistik, & backup | **Belum dimulai** | Dijalankan setelah L5 |
+| **L6 (L6a–L6c)** | Format tambahan: TXT (Unicode), CBZ (urutan natural), MOBI tanpa DRM | **Belum dimulai** | — |
+| **L7 (L7a–L7b)** | Integrasi opsional: Ekspor Notion & sinkronisasi Google Drive lintas perangkat dengan resolusi konflik | **Belum dimulai** | — |
+| **L8 (L8a–L8b)** | Asisten AI opsional (mati bawaan, izin eksplisit, batas biaya, Q&A & ringkasan dengan rujukan sumber) | **Belum dimulai** | — |
+| **Uji Gabungan C** | End-to-end migrasi versi lama, PWA offline, semua format, backup, putus jaringan & pencabutan izin | **Belum dimulai** | Dijalankan setelah L8 |
+
+---
+
+## Log Pemeriksaan & Pengukuran
+
+| Tanggal & Revisi | ID | Status | Bukti Uji / Lokasi Laporan | Catatan & Langkah Berikutnya |
+|---|---|---|---|---|
+| 2026-12-24 (`main` pasca-P5) | P1–P5 | Lulus | `npm test` (23/23), `tsc --noEmit`, `next build`, verifikasi browser P1–P5 | Memulai P4b pada branch `feat/p4b-realistic-book-mobile` |
+| 2026-12-24 (`feat/p4b-realistic-book-mobile`) | P4b & Uji Gabungan A | Lulus (Simulasi) | `npm test` (27/27), `tsc --noEmit`, `next build`, `eslint` (0 error), verifikasi browser `320×640` & `390×844`, Uji Gabungan A offline | Perangkat HP fisik belum terhubung; siap lanjut ke **L1 (L1a)** setelah persetujuan |

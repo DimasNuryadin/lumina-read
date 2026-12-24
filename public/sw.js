@@ -1,10 +1,11 @@
 // LuminaRead Service Worker — True Offline-First PWA
-const CACHE_NAME = 'luminaread-v2';
+const CACHE_NAME = 'luminaread-v3';
 
 const CORE_ASSETS = [
   '/',
   '/manifest.json',
   '/pdf.worker.min.mjs',
+  '/audio/page-turn.mp3',
   '/icon-192.png',
   '/icon-512.png',
   '/icon-maskable-512.png',
@@ -65,6 +66,7 @@ self.addEventListener('fetch', (event) => {
   if (
     url.pathname.startsWith('/_next/static/') ||
     url.pathname.startsWith('/cmaps/') ||
+    url.pathname.startsWith('/audio/') ||
     url.pathname === '/pdf.worker.min.mjs' ||
     url.pathname.endsWith('.png')
   ) {
