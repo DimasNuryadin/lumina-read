@@ -19,6 +19,14 @@ import {
 } from '@/lib/knowledge/libraryKnowledge';
 import { searchActiveBookFile } from '@/lib/knowledge/bookContentSearch';
 import {
+  buildObsidianMarkdownForBook,
+  exportObsidianVaultZip,
+  sanitizeMarkdownFilename,
+} from '@/lib/knowledge/markdownExport';
+import type { QuoteCardInput } from '@/lib/knowledge/quoteCard';
+import QuoteCardModal from './QuoteCardModal';
+import { goeyToast } from 'goey-toast';
+import {
   BookOpen,
   Highlighter,
   Bookmark as BookmarkIcon,
@@ -27,6 +35,8 @@ import {
   X,
   ArrowUpRight,
   Loader2,
+  FileDown,
+  Image as ImageIcon,
 } from 'lucide-react';
 
 interface KnowledgeLibraryModalProps {
@@ -53,6 +63,7 @@ export default function KnowledgeLibraryModal({
   const [contentResults, setContentResults] = useState<CrossBookKnowledgeItem[] | null>(null);
   const [isSearchingContent, setIsSearchingContent] = useState<boolean>(false);
   const [activeView, setActiveView] = useState<'items' | 'summaries'>('items');
+  const [quoteCardInput, setQuoteCardInput] = useState<QuoteCardInput | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -176,6 +187,30 @@ export default function KnowledgeLibraryModal({
 
   if (!isOpen) return null;
 
+  const triggerDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportBookMarkdown = (book: Book) => {
+    const md = buildObsidianMarkdownForBook(book, annotations, bookmarks);
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    triggerDownload(blob, `${sanitizeMarkdownFilename(book.title)}.md`);
+    goeyToast.success(`Markdown Obsidian untuk "${book.title}" diunduh.`);
+  };
+
+  const handleExportAllVaultZip = async () => {
+    const res = await exportObsidianVaultZip(activeBooks, annotations, bookmarks);
+    triggerDownload(res.blob, res.filename);
+    goeyToast.success(`Vault Obsidian (${res.fileCount} buku) diunduh.`);
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
@@ -246,6 +281,20 @@ export default function KnowledgeLibraryModal({
                 }}
               >
                 Ringkasan per Buku ({summaries.length})
+              </button>
+              <button
+                type="button"
+                onClick={handleExportAllVaultZip}
+                aria-label="Ekspor Vault Obsidian (.zip)"
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-color)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <FileDown className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+                <span>Ekspor Obsidian (.zip)</span>
               </button>
             </div>
 
@@ -385,17 +434,27 @@ export default function KnowledgeLibraryModal({
                         {s.book.author} · {s.book.format.toUpperCase()}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onOpenBookAtTarget(s.book);
-                      }}
-                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-white shrink-0 cursor-pointer"
-                      style={{ backgroundColor: 'var(--accent)' }}
-                    >
-                      Buka
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleExportBookMarkdown(s.book)}
+                        className="px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer hover:bg-black/5 dark:hover:bg-white/10"
+                        style={{ borderColor: 'var(--border-color)' }}
+                      >
+                        .md
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenBookAtTarget(s.book);
+                        }}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-white cursor-pointer"
+                        style={{ backgroundColor: 'var(--accent)' }}
+                      >
+                        Buka
+                      </button>
+                    </div>
                   </div>
                   <div className="flex flex-wrap gap-4 text-xs">
                     <span>
@@ -423,15 +482,9 @@ export default function KnowledgeLibraryModal({
                 : undefined;
 
               return (
-                <button
+                <div
                   key={item.id}
-                  type="button"
-                  onClick={() => {
-                    if (!targetBook) return;
-                    onClose();
-                    onOpenBookAtTarget(targetBook, item.target);
-                  }}
-                  className="w-full text-left p-3.5 rounded-xl border hover:border-amber-500/50 transition-colors space-y-1.5 cursor-pointer"
+                  className="w-full p-3.5 rounded-xl border space-y-1.5"
                   style={{
                     backgroundColor: 'var(--bg-subtle)',
                     borderColor: 'var(--border-color)',
@@ -449,10 +502,39 @@ export default function KnowledgeLibraryModal({
                       <span className="truncate">{item.bookTitle}</span>
                       <span style={{ color: 'var(--text-muted)' }}>· {item.chapterLabel}</span>
                     </div>
-                    <span className="inline-flex items-center gap-0.5 font-semibold shrink-0" style={{ color: 'var(--accent-text)' }}>
-                      Buka
-                      <ArrowUpRight className="w-3 h-3" />
-                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setQuoteCardInput({
+                            quote: item.quoteOrSnippet,
+                            note: item.note,
+                            bookTitle: item.bookTitle,
+                            author: item.bookAuthor,
+                            sourceLabel: item.chapterLabel,
+                          })
+                        }
+                        aria-label={`Buat kartu kutipan dari ${item.bookTitle}`}
+                        className="inline-flex items-center gap-1 font-semibold hover:underline cursor-pointer"
+                        style={{ color: 'var(--text-secondary)' }}
+                      >
+                        <ImageIcon className="w-3 h-3" />
+                        <span>Kartu</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!targetBook) return;
+                          onClose();
+                          onOpenBookAtTarget(targetBook, item.target);
+                        }}
+                        className="inline-flex items-center gap-0.5 font-semibold hover:underline cursor-pointer"
+                        style={{ color: 'var(--accent-text)' }}
+                      >
+                        <span>Buka</span>
+                        <ArrowUpRight className="w-3 h-3" />
+                      </button>
+                    </div>
                   </div>
                   <p className="text-xs leading-relaxed line-clamp-3">
                     “{item.quoteOrSnippet}”
@@ -468,12 +550,18 @@ export default function KnowledgeLibraryModal({
                       Catatan: {item.note}
                     </p>
                   )}
-                </button>
+                </div>
               );
             })
           )}
         </div>
       </div>
+
+      <QuoteCardModal
+        isOpen={Boolean(quoteCardInput)}
+        cardInput={quoteCardInput}
+        onClose={() => setQuoteCardInput(null)}
+      />
     </div>
   );
 }
