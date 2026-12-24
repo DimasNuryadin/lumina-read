@@ -14,6 +14,7 @@ import type {
   ReadingPositionEntry,
   ReadingStatRecord,
   BookStatsSummary,
+  Flashcard,
 } from '@/types/book';
 
 export class StorageFullError extends Error {
@@ -29,6 +30,7 @@ export class LuminaDatabase extends Dexie {
   annotations!: Table<Annotation, string>;
   collections!: Table<Collection, string>;
   readingStats!: Table<ReadingStatRecord, string>;
+  flashcards!: Table<Flashcard, string>;
 
   constructor() {
     super('LuminaReadDB');
@@ -53,6 +55,14 @@ export class LuminaDatabase extends Dexie {
       annotations: 'id, bookId, color, pageNumber, cfiRange, createdAt, updatedAt',
       collections: 'id, name, kind, createdAt, updatedAt',
       readingStats: 'id, bookId, dateKey, updatedAt',
+    });
+    this.version(5).stores({
+      books: 'id, title, author, format, readingProgress, lastReadAt, createdAt, deletedAt',
+      bookmarks: 'id, bookId, location, createdAt',
+      annotations: 'id, bookId, color, pageNumber, cfiRange, createdAt, updatedAt',
+      collections: 'id, name, kind, createdAt, updatedAt',
+      readingStats: 'id, bookId, dateKey, updatedAt',
+      flashcards: 'id, bookId, annotationId, nextReviewAt, createdAt',
     });
   }
 }
@@ -394,4 +404,22 @@ export async function getAllReadingStats(): Promise<ReadingStatRecord[]> {
  */
 export async function resetReadingStats(): Promise<void> {
   await db.readingStats.clear();
+}
+
+export async function getAllFlashcards(): Promise<Flashcard[]> {
+  try {
+    return await db.flashcards.toArray();
+  } catch (error) {
+    console.error('Failed to get flashcards:', error);
+    return [];
+  }
+}
+
+export async function saveFlashcard(card: Flashcard): Promise<string> {
+  await db.flashcards.put(card);
+  return card.id;
+}
+
+export async function deleteFlashcard(id: string): Promise<void> {
+  await db.flashcards.delete(id);
 }

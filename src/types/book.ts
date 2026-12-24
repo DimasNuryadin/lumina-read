@@ -154,3 +154,23 @@ export interface BookStatsSummary {
   noteCount: number;
   bookmarkCount: number;
 }
+
+export type FlashcardReviewRating = 'again' | 'hard' | 'good' | 'easy';
+
+export interface Flashcard {
+  id: string;
+  bookId: string;
+  annotationId?: string;
+  format: BookFormat;
+  front: string;
+  back: string;
+  sourceLabel: string;
+  cfiRange?: string;
+  pageNumber?: number;
+  intervalDays: number;
+  easeFactor: number;
+  repetitions: number;
+  nextReviewAt: number;
+  lastReviewedAt?: number;
+  createdAt: number;
+}
