@@ -85,6 +85,7 @@ export interface ReaderSettings {
   zenMode: boolean;
   pdfDarkModeStyle: PdfDarkModeStyle;
   twoPageSpread: boolean;
+  dailyGoalMinutes?: number;
 }
 
 export interface TableOfContentsItem {

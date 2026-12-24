@@ -40,6 +40,7 @@ interface ReaderStoreState {
   toggleSoundEffects: () => void;
   toggleZenMode: () => void;
   setZenMode: (enabled: boolean) => void;
+  setDailyGoalMinutes: (minutes: number) => void;
 
   // Active reading session (transient / in-memory)
   activeBook: Book | null;
@@ -97,6 +98,7 @@ const DEFAULT_SETTINGS: ReaderSettings = {
   zenMode: false,
   pdfDarkModeStyle: 'ambient',
   twoPageSpread: false,
+  dailyGoalMinutes: 20,
 };
 
 export const useReaderStore = create<ReaderStoreState>()(
@@ -154,6 +156,13 @@ export const useReaderStore = create<ReaderStoreState>()(
         set((state) => ({
           settings: { ...state.settings, zenMode },
           isControlsVisible: !zenMode,
+        })),
+      setDailyGoalMinutes: (minutes) =>
+        set((state) => ({
+          settings: {
+            ...state.settings,
+            dailyGoalMinutes: Math.min(180, Math.max(5, Math.round(minutes))),
+          },
         })),
 
       // Transient state
