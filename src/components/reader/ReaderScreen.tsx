@@ -43,9 +43,17 @@ interface ReaderScreenProps {
 }
 
 export default function ReaderScreen({ book, onBackToLibrary }: ReaderScreenProps) {
-  const { settings } = useReaderStore();
+  const { settings, setActiveBook, requestNavigation } = useReaderStore();
   const [toc, setToc] = useState<TableOfContentsItem[]>([]);
   const [hasCelebrated, setHasCelebrated] = useState<boolean>(false);
+
+  // Sync active book session in store and clean up on exit
+  useEffect(() => {
+    setActiveBook(book);
+    return () => {
+      setActiveBook(null);
+    };
+  }, [book, setActiveBook]);
 
   // Prevent double scrollbars by locking document and body overflow
   useEffect(() => {
@@ -71,6 +79,26 @@ export default function ReaderScreen({ book, onBackToLibrary }: ReaderScreenProp
     }
   }, [hasCelebrated]);
 
+  const handleEpubLocationChange = useCallback((progress: number) => {
+    if (progress >= 99 && !hasCelebrated) {
+      setHasCelebrated(true);
+      confetti({
+        particleCount: 80,
+        spread: 60,
+        origin: { y: 0.8 },
+      });
+    }
+  }, [hasCelebrated]);
+
+  const handleSelectTocItem = useCallback(
+    (href: string) => {
+      if (book.format === 'epub') {
+        requestNavigation({ format: 'epub', target: href });
+      }
+    },
+    [book.format, requestNavigation]
+  );
+
   return (
     <div
       data-theme={settings.theme}
@@ -80,7 +108,12 @@ export default function ReaderScreen({ book, onBackToLibrary }: ReaderScreenProp
         color: 'var(--text-primary)',
       }}
     >
-      <ReaderToolbar book={book} onBackToLibrary={onBackToLibrary} toc={toc} />
+      <ReaderToolbar
+        book={book}
+        onBackToLibrary={onBackToLibrary}
+        toc={toc}
+        onSelectTocItem={handleSelectTocItem}
+      />
 
       <main
         className={`flex-1 w-full h-full overflow-hidden relative flex items-center justify-center transition-all duration-300 ${
@@ -93,16 +126,7 @@ export default function ReaderScreen({ book, onBackToLibrary }: ReaderScreenProp
           <EpubReader
             book={book}
             onTocLoaded={setToc}
-            onLocationChange={(progress) => {
-              if (progress >= 99 && !hasCelebrated) {
-                setHasCelebrated(true);
-                confetti({
-                  particleCount: 80,
-                  spread: 60,
-                  origin: { y: 0.8 },
-                });
-              }
-            }}
+            onLocationChange={handleEpubLocationChange}
           />
         )}
       </main>

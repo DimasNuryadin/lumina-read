@@ -7,6 +7,8 @@ import type {
   PageTurnAnimation,
   PdfDarkModeStyle,
   Book,
+  NavigationRequest,
+  NavigationTarget,
 } from '@/types/book';
 
 interface ReaderStoreState {
@@ -29,6 +31,8 @@ interface ReaderStoreState {
   currentPage: number;
   totalPages: number;
   currentCfi: string | null;
+  currentChapterTitle: string | null;
+  navigationRequest: NavigationRequest | null;
   isSidebarOpen: boolean;
   activeSidebarTab: 'toc' | 'bookmarks' | 'settings';
   isControlsVisible: boolean;
@@ -37,6 +41,9 @@ interface ReaderStoreState {
   setCurrentPage: (page: number) => void;
   setTotalPages: (pages: number) => void;
   setCurrentCfi: (cfi: string | null) => void;
+  setCurrentChapterTitle: (title: string | null) => void;
+  requestNavigation: (target: NavigationTarget) => void;
+  clearNavigationRequest: (requestId?: number) => void;
   toggleSidebar: () => void;
   setSidebarOpen: (open: boolean) => void;
   setActiveSidebarTab: (tab: 'toc' | 'bookmarks' | 'settings') => void;
@@ -100,6 +107,8 @@ export const useReaderStore = create<ReaderStoreState>()(
       currentPage: 1,
       totalPages: 1,
       currentCfi: null,
+      currentChapterTitle: null,
+      navigationRequest: null,
       isSidebarOpen: false,
       activeSidebarTab: 'toc',
       isControlsVisible: true,
@@ -107,13 +116,38 @@ export const useReaderStore = create<ReaderStoreState>()(
       setActiveBook: (activeBook) =>
         set({
           activeBook,
-          currentPage: typeof activeBook?.currentLocation === 'number' ? activeBook.currentLocation : 1,
-          currentCfi: typeof activeBook?.currentLocation === 'string' ? activeBook.currentLocation : null,
+          currentPage:
+            typeof activeBook?.currentLocation === 'number' && activeBook.currentLocation > 0
+              ? activeBook.currentLocation
+              : 1,
+          totalPages: activeBook?.totalLocations || 1,
+          currentCfi:
+            typeof activeBook?.currentLocation === 'string' && activeBook.currentLocation.length > 0
+              ? activeBook.currentLocation
+              : null,
+          currentChapterTitle: null,
+          navigationRequest: null,
+          isSidebarOpen: false,
           isControlsVisible: true,
         }),
       setCurrentPage: (currentPage) => set({ currentPage }),
       setTotalPages: (totalPages) => set({ totalPages }),
       setCurrentCfi: (currentCfi) => set({ currentCfi }),
+      setCurrentChapterTitle: (currentChapterTitle) => set({ currentChapterTitle }),
+      requestNavigation: (target) =>
+        set({
+          navigationRequest: {
+            id: Date.now() + Math.random(),
+            target,
+          },
+        }),
+      clearNavigationRequest: (requestId) =>
+        set((state) => {
+          if (requestId !== undefined && state.navigationRequest?.id !== requestId) {
+            return state;
+          }
+          return { navigationRequest: null };
+        }),
       toggleSidebar: () =>
         set((state) => ({ isSidebarOpen: !state.isSidebarOpen })),
       setSidebarOpen: (isSidebarOpen) => set({ isSidebarOpen }),

@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import type { Book } from '@/types/book';
 import { updateBookProgress } from '@/lib/db';
+import { getPdfSpreadState } from '@/lib/reader/navigation';
 import { useReaderStore } from '@/lib/store/useReaderStore';
 import { playPageTurnSound } from '@/lib/audio/soundEffects';
 import { goeyToast } from 'goey-toast';
@@ -18,7 +19,6 @@ import {
   X,
   Minimize2,
   BookOpen,
-  FileText,
 } from 'lucide-react';
 
 interface PdfReaderProps {
@@ -64,6 +64,8 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
     toggleTwoPageSpread,
     setTotalPages: setStoreTotalPages,
     setCurrentPage: setStoreCurrentPage,
+    navigationRequest,
+    clearNavigationRequest,
   } = useReaderStore();
 
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -73,14 +75,17 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
     active: false,
   });
 
-  // Two-page pairing logic
+  // Two-page pairing logic (handles even total page counts cleanly)
   const isTwoPage = settings.twoPageSpread;
-  const leftPage = isTwoPage
-    ? currentPage % 2 === 0
-      ? currentPage - 1
-      : currentPage
-    : currentPage;
-  const rightPage = isTwoPage && leftPage + 1 <= totalPages ? leftPage + 1 : null;
+  const {
+    leftPage,
+    rightPage,
+    effectiveProgressPage,
+    isPrevDisabled,
+    isNextDisabled,
+    nextTargetPage,
+    prevTargetPage,
+  } = getPdfSpreadState(currentPage, totalPages, isTwoPage);
 
   // Auto-fit scale to viewport helper (fits both width and height proportionally)
   const adjustScaleToFit = useCallback(
@@ -307,12 +312,12 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
     setJumpInput(String(currentPage));
 
     if (onPageChangeRef.current) {
-      onPageChangeRef.current(currentPage, totalPages);
+      onPageChangeRef.current(effectiveProgressPage, totalPages);
     }
 
-    const progress = totalPages > 0 ? (currentPage / totalPages) * 100 : 0;
+    const progress = totalPages > 0 ? (effectiveProgressPage / totalPages) * 100 : 0;
     updateBookProgress(book.id, progress, currentPage);
-  }, [currentPage, totalPages, isLoading, book.id, setStoreCurrentPage]);
+  }, [currentPage, effectiveProgressPage, totalPages, isLoading, book.id, setStoreCurrentPage]);
 
   // Rapid Paging without blocking (Instant response)
   const goToPage = useCallback(
@@ -336,24 +341,29 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
   );
 
   const handleNextPage = useCallback(() => {
-    if (isTwoPage) {
-      const nextTarget = leftPage + 2;
-      if (nextTarget <= totalPages || rightPage !== null) {
-        goToPage(Math.min(totalPages, nextTarget), 'next');
-      }
-    } else {
-      goToPage(currentPage + 1, 'next');
+    if (!isNextDisabled) {
+      goToPage(nextTargetPage, 'next');
     }
-  }, [isTwoPage, leftPage, rightPage, totalPages, currentPage, goToPage]);
+  }, [isNextDisabled, nextTargetPage, goToPage]);
 
   const handlePrevPage = useCallback(() => {
-    if (isTwoPage) {
-      const prevTarget = Math.max(1, leftPage - 2);
-      goToPage(prevTarget, 'prev');
-    } else {
-      goToPage(currentPage - 1, 'prev');
+    if (!isPrevDisabled) {
+      goToPage(prevTargetPage, 'prev');
     }
-  }, [isTwoPage, leftPage, currentPage, goToPage]);
+  }, [isPrevDisabled, prevTargetPage, goToPage]);
+
+  // Handle unified navigation requests (Bookmarks and future Search)
+  useEffect(() => {
+    if (!navigationRequest || navigationRequest.target.format !== 'pdf') return;
+    const targetPage = navigationRequest.target.page;
+    const requestId = navigationRequest.id;
+    const frameId = requestAnimationFrame(() => {
+      clearNavigationRequest(requestId);
+      const validTarget = Math.max(1, Math.min(totalPages, targetPage));
+      goToPage(validTarget, validTarget >= currentPage ? 'next' : 'prev');
+    });
+    return () => cancelAnimationFrame(frameId);
+  }, [navigationRequest, clearNavigationRequest, totalPages, currentPage, goToPage]);
 
   // Jump to specific page handler
   const handleExecuteJump = (targetPageNum: number) => {
@@ -410,11 +420,6 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
     }
     return '2px 2px 0 #E6E2D8, 4px 4px 0 #DED9CD, 0 20px 35px -10px rgba(0, 0, 0, 0.1)';
   };
-
-  const isPrevDisabled = isTwoPage ? leftPage <= 1 : currentPage <= 1;
-  const isNextDisabled = isTwoPage
-    ? rightPage ? rightPage >= totalPages : leftPage >= totalPages
-    : currentPage >= totalPages;
 
   // Mobile Touch Pinch-to-Zoom, Swipe & Smart Tap Zone handlers
   const getTouchDist = (t1: React.Touch, t2: React.Touch) => {
@@ -699,11 +704,7 @@ export default function PdfReader({ book, onPageChange }: PdfReaderProps) {
               ) : (
                 /* Endpaper for uneven total pages */
                 <div
-                  className="w-full h-full min-h-[380px] flex flex-col items-center justify-center p-8 text-neutral-400 select-none bg-stone-50/50"
-                  style={{
-                    minWidth: leftCanvasRef.current ? `${leftCanvasRef.current.style.width}` : '300px',
-                    minHeight: leftCanvasRef.current ? `${leftCanvasRef.current.style.height}` : '380px',
-                  }}
+                  className="w-full h-full min-w-[300px] min-h-[380px] flex flex-col items-center justify-center p-8 text-neutral-400 select-none bg-stone-50/50"
                 >
                   <div className="text-xs uppercase tracking-widest font-semibold opacity-40">
                     Akhir Buku
