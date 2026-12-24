@@ -1,18 +1,43 @@
 'use client';
 
 import React, { useState } from 'react';
-import type { Book } from '@/types/book';
-import { BookOpen, MoreVertical, Trash2, RotateCcw, CheckCircle2 } from 'lucide-react';
+import type { Book, Collection } from '@/types/book';
+import {
+  BookOpen,
+  MoreVertical,
+  Trash2,
+  RotateCcw,
+  CheckCircle2,
+  Folder,
+  Tag,
+  Check,
+} from 'lucide-react';
 
 interface BookCardProps {
   book: Book;
+  collections?: Collection[];
+  isTrashed?: boolean;
   onOpen: (book: Book) => void;
   onDelete: (id: string) => void;
   onResetProgress: (id: string) => void;
+  onToggleCollection?: (bookId: string, collectionId: string) => void;
+  onRestoreFromTrash?: (id: string) => void;
+  onPermanentDelete?: (id: string) => void;
 }
 
-export default function BookCard({ book, onOpen, onDelete, onResetProgress }: BookCardProps) {
+export default function BookCard({
+  book,
+  collections = [],
+  isTrashed = false,
+  onOpen,
+  onDelete,
+  onResetProgress,
+  onToggleCollection,
+  onRestoreFromTrash,
+  onPermanentDelete,
+}: BookCardProps) {
   const [showMenu, setShowMenu] = useState<boolean>(false);
+  const memberCollections = collections.filter((c) => book.collectionIds?.includes(c.id));
 
   const formatFileSize = (bytes: number) => {
     if (bytes < 1024) return bytes + ' B';
@@ -27,8 +52,14 @@ export default function BookCard({ book, onOpen, onDelete, onResetProgress }: Bo
     <div className="group relative flex flex-col w-full max-w-[190px]">
       {/* 3D Book Container with Spine and Layered Depth */}
       <div
-        onClick={() => onOpen(book)}
-        className="relative w-full aspect-[2/3] cursor-pointer transition-transform duration-200 ease-out group-hover:-translate-y-1.5 active:scale-[0.98]"
+        onClick={() => {
+          if (!isTrashed) onOpen(book);
+        }}
+        className={`relative w-full aspect-[2/3] transition-transform duration-200 ease-out ${
+          isTrashed
+            ? 'opacity-80'
+            : 'cursor-pointer group-hover:-translate-y-1.5 active:scale-[0.98]'
+        }`}
       >
         {/* Layered Book Pages depth on the right */}
         <div
@@ -107,7 +138,12 @@ export default function BookCard({ book, onOpen, onDelete, onResetProgress }: Bo
 
       {/* Book Metadata & Title */}
       <div className="w-full mt-2.5 flex items-start justify-between gap-1">
-        <div className="flex-1 min-w-0 cursor-pointer" onClick={() => onOpen(book)}>
+        <div
+          className={`flex-1 min-w-0 ${isTrashed ? '' : 'cursor-pointer'}`}
+          onClick={() => {
+            if (!isTrashed) onOpen(book);
+          }}
+        >
           <h3
             className="text-xs sm:text-sm font-semibold truncate leading-snug tracking-tight hover:underline"
             style={{ color: 'var(--text-primary)' }}
@@ -142,9 +178,64 @@ export default function BookCard({ book, onOpen, onDelete, onResetProgress }: Bo
             <span>·</span>
             <span>{formatFileSize(book.fileSize)}</span>
           </div>
+
+          {!isTrashed && memberCollections.length > 0 && (
+            <div className="flex flex-wrap gap-1 mt-1.5">
+              {memberCollections.slice(0, 2).map((col) => (
+                <span
+                  key={col.id}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-semibold truncate max-w-[90px]"
+                  style={{
+                    backgroundColor: 'var(--bg-subtle)',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  {col.kind === 'folder' ? (
+                    <Folder className="w-2.5 h-2.5 shrink-0" />
+                  ) : (
+                    <Tag className="w-2.5 h-2.5 shrink-0" />
+                  )}
+                  <span className="truncate">{col.name}</span>
+                </span>
+              ))}
+              {memberCollections.length > 2 && (
+                <span className="text-[9px] font-mono" style={{ color: 'var(--text-muted)' }}>
+                  +{memberCollections.length - 2}
+                </span>
+              )}
+            </div>
+          )}
+
+          {isTrashed && (
+            <div className="flex items-center gap-1.5 mt-2">
+              <button
+                type="button"
+                onClick={() => onRestoreFromTrash?.(book.id)}
+                className="flex-1 flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg border text-[11px] font-bold hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--bg-subtle)',
+                  borderColor: 'var(--border-color)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <RotateCcw className="w-3 h-3" style={{ color: 'var(--accent)' }} />
+                Pulihkan
+              </button>
+              <button
+                type="button"
+                onClick={() => onPermanentDelete?.(book.id)}
+                aria-label={`Hapus permanen ${book.title}`}
+                className="p-1.5 rounded-lg border border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                title="Hapus Permanen"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Options Menu Button (44px touch target) */}
+        {!isTrashed && (
         <div className="relative -mr-1.5">
           <button
             onClick={(e) => {
@@ -200,6 +291,38 @@ export default function BookCard({ book, onOpen, onDelete, onResetProgress }: Bo
                   Reset Progres
                 </button>
 
+                {collections.length > 0 && onToggleCollection && (
+                  <>
+                    <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+                    <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                      Koleksi & Folder
+                    </div>
+                    <div className="max-h-32 overflow-y-auto">
+                      {collections.map((col) => {
+                        const checked = Boolean(book.collectionIds?.includes(col.id));
+                        return (
+                          <button
+                            key={col.id}
+                            type="button"
+                            onClick={() => onToggleCollection(book.id, col.id)}
+                            className="w-full flex items-center justify-between gap-2 px-3 py-1.5 hover:bg-black/5 dark:hover:bg-white/5 text-left"
+                          >
+                            <span className="flex items-center gap-1.5 truncate">
+                              {col.kind === 'folder' ? (
+                                <Folder className="w-3 h-3 shrink-0" />
+                              ) : (
+                                <Tag className="w-3 h-3 shrink-0" />
+                              )}
+                              <span className="truncate">{col.name}</span>
+                            </span>
+                            {checked && <Check className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+
                 <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
 
                 <button
@@ -210,12 +333,13 @@ export default function BookCard({ book, onOpen, onDelete, onResetProgress }: Bo
                   className="w-full flex items-center gap-2 px-3 py-2 hover:bg-red-500/10 text-red-600 dark:text-red-400 font-medium"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  Hapus dari Rak
+                  Pindahkan ke Sampah
                 </button>
               </div>
             </>
           )}
         </div>
+        )}
       </div>
     </div>
   );
