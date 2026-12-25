@@ -15,6 +15,7 @@ export interface NotionExportedRecord {
   annotationId: string;
   contentDigest: string;
   notionPageId: string;
+  targetKey?: string;
   exportedAt: number;
 }
 
@@ -43,6 +44,21 @@ export interface NotionExportResult {
 
 const NOTION_CONFIG_KEY = 'luminaread_notion_config';
 const NOTION_LOG_KEY = 'luminaread_notion_export_log';
+export const NOTION_MAX_ANNOTATIONS_PER_BATCH = 47;
+const NOTION_MAX_TEXT_LENGTH = 1900;
+
+function formatNotionTargetKey(
+  targetType?: NotionTargetType,
+  targetId?: string
+): string | undefined {
+  const trimmed = targetId?.trim();
+  if (!trimmed) return undefined;
+  return `${targetType === 'database' ? 'database' : 'page'}:${trimmed}`;
+}
+
+function getExportLogKey(annotationId: string, targetKey?: string): string {
+  return targetKey ? `${targetKey}::${annotationId}` : annotationId;
+}
 
 function getDefaultStorage(): StorageLike | null {
   if (typeof window === 'undefined') return null;
@@ -129,6 +145,8 @@ export function buildNotionExportPreview(options: {
   books: Book[];
   annotations: Annotation[];
   bookIdFilter?: string | 'all';
+  targetId?: string;
+  targetType?: NotionTargetType;
   storage?: StorageLike | null;
 }): NotionExportPreview {
   const activeBooks = new Map<string, Book>();
@@ -136,6 +154,7 @@ export function buildNotionExportPreview(options: {
     if (!b.deletedAt) activeBooks.set(b.id, b);
   }
 
+  const targetKey = formatNotionTargetKey(options.targetType, options.targetId);
   const log = loadNotionExportLog(options.storage);
   const items: NotionPreviewItem[] = [];
   let newCount = 0;
@@ -150,7 +169,9 @@ export function buildNotionExportPreview(options: {
     }
 
     const digest = computeAnnotationDigest(ann, book.title);
-    const existing = log[ann.id];
+    const existing =
+      (targetKey ? log[getExportLogKey(ann.id, targetKey)] : undefined) ??
+      (targetKey ? undefined : log[ann.id]);
     let status: NotionPreviewItem['status'] = 'new';
     if (existing) {
       if (existing.contentDigest === digest) {
@@ -219,6 +240,7 @@ export async function exportNotesToNotion(options: {
 
   const fetchImpl = options.fetchFn ?? fetch;
   const log = loadNotionExportLog(options.storage);
+  const targetKey = formatNotionTargetKey(config.targetType, config.targetId);
   const notionPageIds: string[] = [];
   let exportedCount = 0;
 
@@ -230,93 +252,118 @@ export async function exportNotesToNotion(options: {
     byBook.set(item.bookTitle, list);
   }
 
+  const headers = {
+    Authorization: `Bearer ${config.token.trim()}`,
+    'Content-Type': 'application/json',
+    'Notion-Version': '2022-06-28',
+  };
+
   for (const [bookTitle, group] of byBook.entries()) {
-    if (options.signal?.aborted) {
-      return {
-        exportedCount,
-        skippedDuplicateCount: preview.skippedDuplicateCount,
-        cancelled: true,
-        notionPageIds,
-      };
-    }
+    let bookNotionPageId: string | null = null;
 
-    const parent =
-      config.targetType === 'database'
-        ? { database_id: config.targetId.trim() }
-        : { page_id: config.targetId.trim() };
+    // Send complete (quote + paragraph) pairs in batches <= 47 annotations (<= 94 blocks)
+    for (let offset = 0; offset < group.length; offset += NOTION_MAX_ANNOTATIONS_PER_BATCH) {
+      if (options.signal?.aborted) {
+        return {
+          exportedCount,
+          skippedDuplicateCount: preview.skippedDuplicateCount,
+          cancelled: true,
+          notionPageIds,
+        };
+      }
 
-    const children = group.flatMap((it) => {
-      const blocks: Array<Record<string, unknown>> = [
-        {
-          object: 'block',
-          type: 'quote',
-          quote: {
-            rich_text: [{ type: 'text', text: { content: it.annotation.quote.slice(0, 1900) } }],
+      const batch = group.slice(offset, offset + NOTION_MAX_ANNOTATIONS_PER_BATCH);
+      const children = batch.flatMap((it) => {
+        const quoteText = it.annotation.quote.slice(0, NOTION_MAX_TEXT_LENGTH);
+        const noteSuffix = it.annotation.note?.trim()
+          ? ` — Catatan: ${it.annotation.note.trim()}`
+          : '';
+        const sourceText = `Sumber: ${it.bookTitle} (${it.sourceLabel})${noteSuffix}`.slice(
+          0,
+          NOTION_MAX_TEXT_LENGTH
+        );
+        return [
+          {
+            object: 'block',
+            type: 'quote',
+            quote: {
+              rich_text: [{ type: 'text', text: { content: quoteText } }],
+            },
           },
-        },
-        {
-          object: 'block',
-          type: 'paragraph',
-          paragraph: {
-            rich_text: [
-              {
-                type: 'text',
-                text: {
-                  content: `Sumber: ${it.bookTitle} (${it.sourceLabel})${
-                    it.annotation.note?.trim() ? ` — Catatan: ${it.annotation.note.trim()}` : ''
-                  }`,
-                },
+          {
+            object: 'block',
+            type: 'paragraph',
+            paragraph: {
+              rich_text: [{ type: 'text', text: { content: sourceText } }],
+            },
+          },
+        ];
+      });
+
+      let response: Response;
+      if (!bookNotionPageId) {
+        const parent =
+          config.targetType === 'database'
+            ? { database_id: config.targetId.trim() }
+            : { page_id: config.targetId.trim() };
+
+        response = await fetchImpl('https://api.notion.com/v1/pages', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            parent,
+            properties: {
+              title: {
+                title: [{ type: 'text', text: { content: `LuminaRead: ${bookTitle}`.slice(0, 200) } }],
               },
-            ],
-          },
-        },
-      ];
-      return blocks;
-    });
+            },
+            children,
+          }),
+          signal: options.signal,
+        });
+      } else {
+        response = await fetchImpl(
+          `https://api.notion.com/v1/blocks/${encodeURIComponent(bookNotionPageId)}/children`,
+          {
+            method: 'PATCH',
+            headers,
+            body: JSON.stringify({ children }),
+            signal: options.signal,
+          }
+        );
+      }
 
-    const body = {
-      parent,
-      properties: {
-        title: {
-          title: [{ type: 'text', text: { content: `LuminaRead: ${bookTitle}` } }],
-        },
-      },
-      children: children.slice(0, 95),
-    };
+      if (!response.ok) {
+        const text = await response.text().catch(() => '');
+        throw new Error(
+          `Ekspor Notion gagal (HTTP ${response.status})${text ? `: ${text.slice(0, 120)}` : ''}`
+        );
+      }
 
-    const response = await fetchImpl('https://api.notion.com/v1/pages', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${config.token.trim()}`,
-        'Content-Type': 'application/json',
-        'Notion-Version': '2022-06-28',
-      },
-      body: JSON.stringify(body),
-      signal: options.signal,
-    });
+      const data = (await response.json()) as { id?: string };
+      if (!bookNotionPageId) {
+        bookNotionPageId = data.id || `notion-${Date.now()}`;
+        notionPageIds.push(bookNotionPageId);
+      }
 
-    if (!response.ok) {
-      const text = await response.text().catch(() => '');
-      throw new Error(
-        `Ekspor Notion gagal (HTTP ${response.status})${text ? `: ${text.slice(0, 120)}` : ''}`
-      );
+      // Mark ONLY the items in this accepted batch as exported
+      const now = Date.now();
+      for (const item of batch) {
+        const record: NotionExportedRecord = {
+          annotationId: item.annotation.id,
+          contentDigest: item.contentDigest,
+          notionPageId: bookNotionPageId,
+          targetKey,
+          exportedAt: now,
+        };
+        if (targetKey) {
+          log[getExportLogKey(item.annotation.id, targetKey)] = record;
+        }
+        log[item.annotation.id] = record;
+        exportedCount += 1;
+      }
+      saveNotionExportLog(log, options.storage);
     }
-
-    const data = (await response.json()) as { id?: string };
-    const notionPageId = data.id || `notion-${Date.now()}`;
-    notionPageIds.push(notionPageId);
-
-    const now = Date.now();
-    for (const item of group) {
-      log[item.annotation.id] = {
-        annotationId: item.annotation.id,
-        contentDigest: item.contentDigest,
-        notionPageId,
-        exportedAt: now,
-      };
-      exportedCount += 1;
-    }
-    saveNotionExportLog(log, options.storage);
   }
 
   return {

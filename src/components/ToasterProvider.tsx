@@ -7,7 +7,7 @@ import 'goey-toast/styles.css';
 export default function ToasterProvider() {
   return (
     <GoeyToaster
-      position="bottom-right"
+      position="top-center"
       theme="system"
       closeButton={true}
     />

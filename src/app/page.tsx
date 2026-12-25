@@ -15,6 +15,7 @@ export default function Home() {
   const [activeBook, setActiveBook] = useState<Book | null>(null);
   const [initialNavigation, setInitialNavigation] = useState<NavigationTarget | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const theme = useReaderStore((s) => s.settings.theme);
   const colorTheme = useReaderStore((s) => s.settings.colorTheme);
 
@@ -29,16 +30,34 @@ export default function Home() {
     try {
       const list = await getAllBooks();
       setBooks(list);
+      setLoadError(null);
     } catch (err) {
       console.error('Failed to load books from DB:', err);
+      setLoadError('Gagal memuat pustaka lokal dari perangkat.');
     } finally {
       setIsLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    refreshBooks();
-  }, [refreshBooks]);
+    let cancelled = false;
+    getAllBooks()
+      .then((list) => {
+        if (cancelled) return;
+        setBooks(list);
+        setLoadError(null);
+      })
+      .catch((err) => {
+        console.error('Failed to load books from DB:', err);
+        if (!cancelled) setLoadError('Gagal memuat pustaka lokal dari perangkat.');
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // PWA File Handling API: Open PDF/EPUB directly from device file manager
   useEffect(() => {
@@ -80,11 +99,36 @@ export default function Home() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[#0C0C0E] text-zinc-200">
-        <div className="w-8 h-8 border-2 border-amber-500 border-t-transparent rounded-full animate-spin" />
-        <p className="text-[11px] font-mono tracking-widest uppercase text-zinc-400">
+      <div
+        className="min-h-screen flex flex-col items-center justify-center gap-3 px-4 text-center"
+        style={{ backgroundColor: 'var(--bg-page)', color: 'var(--text-primary)' }}
+      >
+        <div
+          className="w-8 h-8 border-2 border-t-transparent rounded-full animate-spin"
+          style={{ borderColor: 'var(--accent)', borderTopColor: 'transparent' }}
+        />
+        <p className="text-[11px] font-mono tracking-widest uppercase" style={{ color: 'var(--text-muted)' }}>
           Memuat LuminaRead...
         </p>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div
+        className="min-h-screen flex flex-col items-center justify-center gap-3 px-4 text-center"
+        style={{ backgroundColor: 'var(--bg-page)', color: 'var(--text-primary)' }}
+      >
+        <p className="text-sm font-semibold">{loadError}</p>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="px-4 py-2 rounded-lg text-xs font-semibold text-white cursor-pointer"
+          style={{ backgroundColor: 'var(--accent)' }}
+        >
+          Muat Ulang
+        </button>
       </div>
     );
   }

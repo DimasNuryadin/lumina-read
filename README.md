@@ -1,6 +1,6 @@
 # LuminaRead 📖✨
 
-> **Modern, High-Performance Offline-First E-Book Reader** supporting PDF & EPUB with realistic 3D page animations, local library management, and distraction-free Zen mode.
+> **Modern, High-Performance Offline-First E-Book Reader** supporting **PDF, EPUB, TXT, CBZ, dan MOBI tanpa DRM** dengan pengalaman buku fisik realistis, manajemen rak buku lokal, dan integrasi opsional yang transparan.
 
 [![Next.js 16](https://img.shields.io/badge/Next.js-16.4-black?style=for-the-badge&logo=next.js)](https://nextjs.org)
 [![React 19](https://img.shields.io/badge/React-19.3-61DAFB?style=for-the-badge&logo=react)](https://react.dev)
@@ -13,106 +13,80 @@
 
 ## 🌟 Deskripsi Singkat
 
-**LuminaRead** adalah aplikasi pembaca buku digital (*e-book reader*) berbasis *offline-first* yang mendukung berbagai format dokumen seperti **PDF** dan **EPUB**. Aplikasi ini dirancang untuk memberikan pengalaman membaca yang bebas gangguan (*distraction-free*), dilengkapi dengan manajemen rak buku pribadi, ekstraksi sampul otomatis, penyimpanan progres membaca lokal, efek animasi halaman 3D yang memukau, serta kustomisasi tampilan layar agar nyaman dibaca kapan saja.
-
----
-
-## 🎯 Latar Belakang & Solusi
-
-* **Latar Belakang Masalah:** Banyak pembaca memiliki koleksi *e-book* dalam berbagai format (PDF dan EPUB) yang tersebar di penyimpanan perangkat, sehingga sulit melacak halaman terakhir yang dibaca atau mengatur tampilan bacaan agar nyaman di mata tanpa harus bergantung pada pembaca bawaan yang kaku.
-* **Solusi yang Ditawarkan:** Membangun aplikasi pembaca terpadu yang ringan dan berjalan langsung di peramban/perangkat tanpa perlu mengunggah file ke server eksternal, sehingga **menjaga privasi 100%** sekaligus tetap bisa digunakan kapan saja tanpa koneksi internet (*PWA-ready*).
+**LuminaRead** adalah aplikasi pembaca buku digital (*e-book reader*) *offline-first* & *mobile-first* yang berjalan langsung di browser tanpa server backend wajib. Semua file buku dan progres baca Anda tersimpan lokal di perangkat menggunakan **IndexedDB (Dexie.js)** serta dapat dipasang sebagai **PWA** yang langsung siap offline sejak kunjungan pertama.
 
 ---
 
 ## ⚡ Fitur Utama
 
-### 1. 📚 Dukungan Multi-Format (PDF & EPUB)
-* **Mesin PDF Terakselerasi:** Merender dokumen PDF dengan resolusi tajam (HiDPI Retina support) menggunakan `pdfjs-dist` dengan *dedicated background web worker*.
-* **Mesin EPUB Fleksibel:** Kontainer baca adaptif (*reflowable*) menggunakan `epubjs`, mendukung navigasi bab, daftar isi (*Table of Contents*), dan penyesuaian teks dinamis.
+### 1. 📚 Dukungan Multi-Format Lengkap
+* **PDF (`pdfjs-dist`):** Render HiDPI tajam dengan web worker lokal, teks terseleksi untuk sorotan/catatan, auto-crop margin, mode reflow teks, dan dukungan *two-page spread*.
+* **EPUB (`epubjs`):** Pembaca *reflowable* dengan sanitasi OPF otomatis, navigasi bab/daftar isi, nomor halaman & lompat halaman, sorotan CFI, serta **Continuous Vertical Scroll lintas bab**.
+* **TXT:** Dekoder UTF-8/UTF-16 otomatis dengan paginasi adaptif, daftar isi otomatis, sorotan, dan pencarian lokal.
+* **CBZ (Komik):** Pembaca arsip komik `.cbz` dengan pengurutan halaman alami (*natural sort*), zoom, dan bookmark.
+* **MOBI (Tanpa DRM):** Ekstraksi metadata, sampul opsional, dan paginasi teks untuk berkas `.mobi` bebas DRM.
 
-### 2. 🗄️ Rak Buku Digital (Personal Library)
-* **Drag-and-Drop Uploader:** Cukup seret dan lepaskan file `.pdf` atau `.epub` ke rak buku.
-* **Ekstraksi Sampul Otomatis:** Otomatis membaca halaman pertama atau metadata berkas untuk membuat thumbnail cover beresolusi tinggi. Dilengkapi juga dengan *procedural artistic cover generator* untuk e-book tanpa gambar cover.
-* **Kartu Buku 3D:** Kartu buku dengan efek ketebalan buku (*book depth & spine creases*) serta interaksi *hover 3D tilt*.
-* **Filter & Pencarian Instan:** Filter berdasarkan status baca (Semua, Sedang Dibaca, Selesai) atau format (PDF, EPUB) dengan pencarian judul/penulis *real-time*.
+### 2. ✨ Pengalaman Membaca Realistis & 4 Mode Baca
+* **4 Mode Membaca:** *Realistic Book (Page Curl)* interaktif mengikuti gerakan jari, *Continuous Vertical Scroll*, *Horizontal Slide*, dan *Instant (No Animation)* — dapat diganti tanpa kehilangan progres, bookmark, atau anotasi.
+* **Fisika Buku & Audio:** Ketebalan tepi kertas dinamis sesuai progres, bayangan lipatan buku, suara membalik halaman dengan `page-turn.mp3`, serta *Adaptive Performance Guard* untuk perangkat *low-end*.
+* **Zen Mode & Aksesibilitas:** Mode layar penuh bebas gangguan, pintasan keyboard, serta fitur *Text-to-Speech* (*Read-Aloud*).
 
-### 3. ✨ Pengalaman Membaca Imersif & Animasi Lembaran 3D
-* **Realistic 3D Page Turn:** Efek lembaran berbalik 3D (`perspective` & GPU-accelerated `rotateY`) dengan bayangan lipatan buku yang dinamis.
-* **Efek Suara Lembaran Kertas (*Procedural Audio*):** Efek suara desiran kertas halus yang disintesis secara langsung menggunakan Web Audio API tanpa perlu aset audio eksternal.
-* **Ambient Zen Mode:** Header dan bilah navigasi memudar otomatis saat Anda fokus membaca, dan kembali muncul dengan efek *frosted glass* saat kursor digerakkan.
-* **Selebrasi Tamat Membaca:** Efek konfeti selebrasi saat pembaca berhasil menyelesaikan 100% isi buku.
+### 3. 🗄️ Rak Buku, Pengetahuan, & Belajar Aktif
+* **Manajemen Rak Lokal:** Koleksi/folder, tempat sampah (*Trash*) dengan pemulihan utuh, deduplikasi `contentHash` SHA-256, dan indikator kuota penyimpanan perangkat.
+* **Sorotan, Catatan, & Flashcard:** Pencarian lintas buku (*Knowledge Library*), ekspor kutipan Markdown, statistik & target membaca harian, serta kartu belajar *spaced repetition*.
+* **Backup & Pulihkan Lokal (`.zip`):** Ekspor dan impor transaksional seluruh buku biner, progres, bookmark, anotasi, dan preferensi.
 
-### 4. 🎨 Kustomisasi Kenyamanan Membaca
-* **3 Tema Ergonomis:**
-  * **Parchment Sepia:** Nada warna kertas hangat yang menenangkan untuk sesi membaca panjang.
-  * **Pristine Light:** Tampilan modern bersih dengan kontras optimal.
-  * **Midnight OLED:** Latar hitam pekat hemat daya yang nyaman untuk membaca malam hari.
-* **Pengaturan Tipografi:** Pilihan font Serif (gaya novel klasik), Modern Sans, dan Monospace, serta pengaturan ukuran font (A- / A+).
-
-### 5. 💾 Privasi Penuh & Offline-First (IndexedDB)
-* Menggunakan **Dexie.js** untuk mengelola database lokal browser.
-* Semua file biner, bookmark, dan posisi halaman disimpan di perangkat Anda sendiri. Tidak ada data yang dikirim ke server luar.
-* Dilengkapi dengan **Service Worker (PWA)** sehingga aplikasi dapat di-install dan dibuka langsung meski tanpa internet.
+### 4. 🎨 Tema Tampilan & Warna Aksen
+* **3 Mode Tampilan:** *Light*, *Sepia*, dan *Dark Mode* berkontras tinggi.
+* **6 Tema Warna Aksen:** *Terracotta*, *Amber*, *Emerald*, *Cobalt*, *Indigo*, dan *Rose*.
 
 ---
 
-## 🏗️ Arsitektur & Tech Stack
+## 🔒 Privasi & Data yang Dikirim Jika Integrasi Opsional Diaktifkan
 
-```mermaid
-flowchart TD
-    User([Pengguna / Pembaca]) -->|Drag & Drop E-Book| Uploader[Dropzone Uploader]
-    Uploader --> Parser[Book Parser & Cover Extractor]
-    
-    subgraph Storage Layer [Penyimpanan Lokal - 100% Offline]
-        Parser -->|Simpan Blob & Metadata| IndexedDB[(Dexie.js IndexedDB)]
-        IndexedDB -->|Query Buku & Bookmark| Zustand[Zustand State Store]
-    end
-    
-    subgraph View Engine [Client-Side Reader Boundaries]
-        Zustand --> Shelf[Rak Buku 3D Bookshelf]
-        Zustand --> ReaderScreen[Reader Screen Wrapper]
-        ReaderScreen -->|Format PDF| PdfEngine[PDF.js Canvas Engine]
-        ReaderScreen -->|Format EPUB| EpubEngine[EPUB.js Rendition Engine]
-    end
-    
-    subgraph Aesthetics & Audio
-        PdfEngine --> 3DAnim[CSS 3D Transforms GPU]
-        ReaderScreen --> SoundSynth[Web Audio API Paper Sound]
-    end
-```
+Secara bawaan, **LuminaRead berjalan 100% lokal di perangkat** tanpa mengirim data ke server mana pun. Fitur eksternal bersifat **opsional** dan hanya berjalan atas perintah eksplisit pengguna:
+
+| Integrasi Opsional | Data yang Dikirim ke Layanan Terkait | Data yang **Tidak** Dikirim |
+| :--- | :--- | :--- |
+| **Google Drive Sync** (`appDataFolder`) | Metadata daftar buku (judul, penulis, format, `contentHash`, status hapus/pulih, progres/lokasi baca), bookmark, sorotan & catatan, koleksi, dan flashcard ke berkas `luminaread-sync-state.json`. | **File biner buku (`Blob` PDF/EPUB/TXT/CBZ/MOBI) tidak pernah diunggah otomatis.** |
+| **Notion Export** | Kutipan sorotan, catatan pengguna, judul buku, dan label bab/halaman ke *Page* atau *Database* Notion tujuan yang dipilih pengguna (dikirim dalam batch pasangan blok utuh). | File biner buku, daftar buku yang tidak dipilih, dan item yang sudah pernah diekspor tanpa perubahan. |
+| **Asisten Baca AI (BYOK)** | Nonaktif secara bawaan. Bila diaktifkan dengan kunci/endpoint sendiri, hanya teks pilihan atau teks halaman/bab aktif dan pertanyaan pengguna yang dikirim ke penyedia AI pilihan pengguna. | Seluruh pustaka/file buku dan kredensial layanan lain. |
+
+> Memutus koneksi integrasi mana pun dari UI hanya menghapus token/konfigurasi lokal dan **tidak menghapus** buku, progres, maupun catatan di IndexedDB.
+
+---
+
+## 🏗️ Tech Stack
 
 * **Frontend:** Next.js 16.4 (App Router), React 19, TypeScript
 * **Styling:** Tailwind CSS v4, Lucide React
-* **State Management:** Zustand (dengan persistensi setelan pengguna)
-* **Local Database:** Dexie.js (IndexedDB)
+* **State & Storage:** Zustand, Dexie.js (IndexedDB), JSZip
 * **Reader Engines:** `pdfjs-dist`, `epubjs`
-* **Animations & FX:** CSS 3D Transforms, Web Audio API, Canvas Confetti
+* **Offline PWA:** Service Worker (`public/sw.js`, cache `luminaread-v4`) dengan pre-cache otomatis aset inti & chunk Next.js pada kunjungan pertama.
 
 ---
 
 ## 🚀 Panduan Memulai (Local Setup)
 
 ### Prasyarat
-* Node.js v18.0 atau lebih baru
-* npm / pnpm / yarn
+* Node.js v20+ (atau v18.18+)
+* npm
 
-### Langkah Instalasi
+### Langkah Instalasi & Pengembangan
 ```bash
-# 1. Klon repositori
 git clone https://github.com/DimasNuryadin/lumina-read.git
 cd lumina-read
-
-# 2. Pasang dependensi
-npm install
-
-# 3. Jalankan server pengembangan
+npm ci
 npm run dev
 ```
 
 Buka [http://localhost:3000](http://localhost:3000) di peramban Anda.
 
-### Build untuk Produksi
+### Build Produksi & Verifikasi Kualitas
 ```bash
+npm run lint
+npx tsc --noEmit
+npm test
 npm run build
 npm run start
 ```

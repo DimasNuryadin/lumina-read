@@ -11,6 +11,7 @@ import {
 } from '@/lib/db';
 import { HIGHLIGHT_COLORS } from '@/lib/reader/annotations';
 import { normalizeTocItems } from '@/lib/reader/navigation';
+import { sanitizeEpubArrayBuffer } from '@/lib/parsers/epubSanitizer';
 import {
   searchEpubDocument,
   type BookSearchRunner,
@@ -28,6 +29,10 @@ interface EpubLocationEvent {
   start?: {
     cfi?: string;
     href?: string;
+    displayed?: {
+      page?: number;
+      total?: number;
+    };
   };
 }
 
@@ -67,13 +72,21 @@ interface EpubBookInstance extends EpubSearchableBook {
     total: number;
     generate: (chars: number) => Promise<unknown>;
     percentageFromCfi: (cfi: string) => number;
+    locationFromCfi?: (cfi: string) => number;
+    cfiFromLocation?: (loc: number) => string;
   };
   loaded: {
     navigation: Promise<{ toc?: Array<{ id?: string; label?: string; href?: string; subitems?: unknown[] }> }>;
   };
   renderTo: (
     element: HTMLElement,
-    options: { width: string; height: string; spread: 'always' | 'none'; flow: string }
+    options: {
+      width: string;
+      height: string;
+      spread: 'always' | 'none';
+      flow: string;
+      manager?: 'default' | 'continuous';
+    }
   ) => EpubRendition;
   destroy?: () => void;
 }
@@ -129,6 +142,10 @@ export default function EpubReader({
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [currentProgress, setCurrentProgress] = useState<number>(book.readingProgress || 0);
   const [totalLocations, setTotalLocations] = useState<number>(book.totalLocations || 100);
+  const [currentPageNum, setCurrentPageNum] = useState<number | null>(null);
+  const [totalPageCount, setTotalPageCount] = useState<number | null>(null);
+  const [isJumpOpen, setIsJumpOpen] = useState<boolean>(false);
+  const [jumpInput, setJumpInput] = useState<string>('');
   const [selectionDraft, setSelectionDraft] = useState<{
     existingId?: string;
     cfiRange: string;
@@ -153,8 +170,8 @@ export default function EpubReader({
   } = useReaderStore();
 
   const initialReadingModeRef = useRef(readingMode);
-  const activeFlowRef = useRef<'paginated' | 'scrolled-doc'>(
-    readingMode === 'scroll' ? 'scrolled-doc' : 'paginated'
+  const activeFlowRef = useRef<'paginated' | 'scrolled'>(
+    readingMode === 'scroll' ? 'scrolled' : 'paginated'
   );
   const [renditionVersion, setRenditionVersion] = useState<number>(0);
 
@@ -171,14 +188,14 @@ export default function EpubReader({
     const rendition = renditionRef.current;
     if (!rendition) return;
 
-    let bgColor = '#FAF9F6';
-    let textColor = '#1C1917';
+    let bgColor = '#FFFFFF';
+    let textColor = '#18181B';
 
     if (settings.theme === 'sepia') {
       bgColor = '#F5EEDB';
       textColor = '#261B11';
     } else if (settings.theme === 'dark') {
-      bgColor = '#0C0C0E';
+      bgColor = '#11141A';
       textColor = '#F4F4F5';
     }
 
@@ -222,7 +239,7 @@ export default function EpubReader({
   const mountRendition = useCallback(
     async (
       epubBook: EpubBookInstance,
-      flowMode: 'paginated' | 'scrolled-doc',
+      flowMode: 'paginated' | 'scrolled',
       spreadMode: 'always' | 'none',
       isCancelled: () => boolean
     ) => {
@@ -231,7 +248,8 @@ export default function EpubReader({
       const rendition = epubBook.renderTo(viewerRef.current, {
         width: '100%',
         height: '100%',
-        spread: flowMode === 'scrolled-doc' ? 'none' : spreadMode,
+        manager: flowMode === 'scrolled' ? 'continuous' : 'default',
+        spread: flowMode === 'scrolled' ? 'none' : spreadMode,
         flow: flowMode,
       });
 
@@ -268,6 +286,17 @@ export default function EpubReader({
           progress = Math.round(epubBook.locations.percentageFromCfi(cfi) * 100);
           latestProgressRef.current = progress;
           setCurrentProgress(progress);
+
+          if (epubBook.locations.locationFromCfi) {
+            const locIdx = epubBook.locations.locationFromCfi(cfi);
+            const totalPages = epubBook.locations.total + 1;
+            const pageNum = Math.min(totalPages, Math.max(1, (locIdx >= 0 ? locIdx : 0) + 1));
+            setCurrentPageNum(pageNum);
+            setTotalPageCount(totalPages);
+          }
+        } else if (location?.start?.displayed?.page && location?.start?.displayed?.total) {
+          setCurrentPageNum(location.start.displayed.page);
+          setTotalPageCount(location.start.displayed.total);
         }
 
         onLocationChangeRef.current?.(progress, cfi);
@@ -310,7 +339,8 @@ export default function EpubReader({
       setIsLoading(true);
       try {
         const ePub = (await import('epubjs')).default;
-        const arrayBuffer = await book.fileData.arrayBuffer();
+        const rawArrayBuffer = await book.fileData.arrayBuffer();
+        const arrayBuffer = await sanitizeEpubArrayBuffer(rawArrayBuffer);
         if (!isMounted) return;
 
         const epubBook = ePub(arrayBuffer) as unknown as EpubBookInstance;
@@ -321,12 +351,19 @@ export default function EpubReader({
           .then(() => {
             if (!isMounted) return;
             locationsReadyRef.current = true;
+            const totalPages = Math.max(1, (epubBook.locations.total || 0) + 1);
             setTotalLocations(epubBook.locations.total || 100);
+            setTotalPageCount(totalPages);
             const cfi = latestCfiRef.current;
             if (cfi && epubBook.locations.total > 0) {
               const computed = Math.round(epubBook.locations.percentageFromCfi(cfi) * 100);
               latestProgressRef.current = computed;
               setCurrentProgress(computed);
+              if (epubBook.locations.locationFromCfi) {
+                const locIdx = epubBook.locations.locationFromCfi(cfi);
+                const pageNum = Math.min(totalPages, Math.max(1, (locIdx >= 0 ? locIdx : 0) + 1));
+                setCurrentPageNum(pageNum);
+              }
               onLocationChangeRef.current?.(computed, cfi);
               updateBookProgress(book.id, computed, cfi);
             }
@@ -347,8 +384,8 @@ export default function EpubReader({
           });
 
         const initMode = initialReadingModeRef.current;
-        const initFlow: 'paginated' | 'scrolled-doc' =
-          initMode === 'scroll' ? 'scrolled-doc' : 'paginated';
+        const initFlow: 'paginated' | 'scrolled' =
+          initMode === 'scroll' ? 'scrolled' : 'paginated';
         const initSpread: 'always' | 'none' =
           initMode === 'two-page' ? 'always' : 'none';
 
@@ -361,6 +398,7 @@ export default function EpubReader({
 
     initEpub();
 
+    const appliedCfis = appliedHighlightCfisRef.current;
     return () => {
       isMounted = false;
       if (renditionRef.current) {
@@ -379,6 +417,8 @@ export default function EpubReader({
         }
         bookInstanceRef.current = null;
       }
+      appliedCfis.clear();
+      tocItemsRef.current = [];
     };
   }, [book.id, book.fileData, book.currentLocation, book.readingProgress, mountRendition]);
 
@@ -508,8 +548,8 @@ export default function EpubReader({
     const rendition = renditionRef.current;
     if (!epubBook || !rendition || isLoading) return;
 
-    const desiredFlow: 'paginated' | 'scrolled-doc' =
-      readingMode === 'scroll' ? 'scrolled-doc' : 'paginated';
+    const desiredFlow: 'paginated' | 'scrolled' =
+      readingMode === 'scroll' ? 'scrolled' : 'paginated';
     const desiredSpread: 'always' | 'none' =
       readingMode === 'two-page' ? 'always' : 'none';
 
@@ -643,38 +683,40 @@ export default function EpubReader({
       )}
 
       {/* Reader Container */}
-      <div className="relative w-full max-w-3xl h-[82vh] mx-auto px-2 sm:px-8 py-3 sm:py-4 flex items-center justify-center">
-        <button
-          onClick={handlePrev}
-          aria-label="Sebelumnya"
-          className="hidden md:flex absolute -left-12 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-2xl items-center justify-center border shadow-md transition-all active:scale-95"
-          style={{
-            backgroundColor: 'var(--bg-surface-elevated)',
-            borderColor: 'var(--border-color)',
-            color: 'var(--text-primary)',
-          }}
-        >
-          <ChevronLeft className="w-6 h-6" />
-        </button>
-
+      <div className="relative w-full max-w-5xl mx-auto px-2 sm:px-8 py-3 sm:py-4 flex items-center justify-center">
         {readingMode === 'scroll' ? (
           /* Continuous Vertical Scroll Mode: flat container, no page-turn effects */
-          <div
-            ref={viewerRef}
-            className="relative w-full h-full rounded-md border overflow-hidden transition-all duration-300"
-            style={{
-              backgroundColor:
-                settings.theme === 'sepia'
-                  ? '#F5EEDB'
-                  : settings.theme === 'dark'
-                  ? '#101012'
-                  : '#FAF9F6',
-              borderColor: 'var(--border-color)',
-              boxShadow: getPageBoxShadow(),
-            }}
-          />
+          <div className="relative w-full max-w-3xl h-[80dvh] flex items-center justify-center">
+            <div
+              ref={viewerRef}
+              className="relative w-full h-full rounded-md border overflow-hidden transition-all duration-300"
+              style={{
+                backgroundColor:
+                  settings.theme === 'sepia'
+                    ? '#F5EEDB'
+                    : settings.theme === 'dark'
+                    ? '#11141A'
+                    : '#FFFFFF',
+                borderColor: 'var(--border-color)',
+                boxShadow: getPageBoxShadow(),
+              }}
+            />
+          </div>
         ) : (
-          <div className="w-full h-full flex items-center justify-center">
+          <div className="relative inline-flex items-center justify-center">
+            <button
+              onClick={handlePrev}
+              aria-label="Sebelumnya"
+              className="hidden md:flex absolute left-[-60px] top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-2xl items-center justify-center border shadow-md transition-all active:scale-95 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--bg-surface-elevated)',
+                borderColor: 'var(--border-color)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <ChevronLeft className="w-6 h-6" />
+            </button>
+
             <RealisticBookStage
               ref={bookStageRef}
               theme={settings.theme}
@@ -687,36 +729,40 @@ export default function EpubReader({
               isInteractionBlocked={Boolean(selectionDraft)}
               onCommitTurn={handleCommitTurn}
             >
-              {/* EPUB iframe container */}
+              {/* EPUB iframe container: portrait proportion for single page, wide spread for two-page */}
               <div
                 ref={viewerRef}
-                className="relative w-[min(88vw,700px)] sm:w-[min(82vw,700px)] h-[76vh] sm:h-[78vh] rounded-md border overflow-hidden transition-all duration-300"
+                className={`relative h-[76dvh] sm:h-[78dvh] max-h-[820px] rounded-md border overflow-hidden transition-all duration-300 ${
+                  readingMode === 'two-page'
+                    ? 'w-[min(92vw,920px)]'
+                    : 'w-[min(86vw,calc(76dvh*0.7))] sm:w-[min(80vw,560px,calc(78dvh*0.7))]'
+                }`}
                 style={{
                   backgroundColor:
                     settings.theme === 'sepia'
                       ? '#F5EEDB'
                       : settings.theme === 'dark'
-                      ? '#101012'
-                      : '#FAF4E4',
+                      ? '#11141A'
+                      : '#FFFFFF',
                   borderColor: 'var(--border-color)',
                 }}
               />
             </RealisticBookStage>
+
+            <button
+              onClick={handleNext}
+              aria-label="Selanjutnya"
+              className="hidden md:flex absolute right-[-60px] top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-2xl items-center justify-center border shadow-md transition-all active:scale-95 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--bg-surface-elevated)',
+                borderColor: 'var(--border-color)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <ChevronRight className="w-6 h-6" />
+            </button>
           </div>
         )}
-
-        <button
-          onClick={handleNext}
-          aria-label="Selanjutnya"
-          className="hidden md:flex absolute -right-12 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-2xl items-center justify-center border shadow-md transition-all active:scale-95"
-          style={{
-            backgroundColor: 'var(--bg-surface-elevated)',
-            borderColor: 'var(--border-color)',
-            color: 'var(--text-primary)',
-          }}
-        >
-          <ChevronRight className="w-6 h-6" />
-        </button>
       </div>
 
       {/* Bottom Progress Indicator + Mobile Nav - Hides in Zen Mode */}
@@ -738,10 +784,34 @@ export default function EpubReader({
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
-        <div className="flex items-center gap-1.5 px-2">
-          <span style={{ color: 'var(--text-muted)' }}>Progres:</span>
-          <span className="font-mono tabular-nums" style={{ color: 'var(--accent)' }}>{currentProgress}%</span>
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            if (!locationsReadyRef.current || !totalPageCount) return;
+            setJumpInput(String(currentPageNum ?? 1));
+            setIsJumpOpen((prev) => !prev);
+          }}
+          title={
+            totalPageCount !== null
+              ? 'Klik untuk melompat ke halaman tertentu'
+              : 'Menghitung total halaman...'
+          }
+          className="flex items-center gap-2 px-2.5 py-1 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+        >
+          {currentPageNum !== null && totalPageCount !== null ? (
+            <>
+              <span className="font-mono tabular-nums font-bold">
+                Hal. {currentPageNum} / {totalPageCount}
+              </span>
+              <span style={{ color: 'var(--border-color)' }}>·</span>
+            </>
+          ) : (
+            <span style={{ color: 'var(--text-muted)' }}>Progres:</span>
+          )}
+          <span className="font-mono tabular-nums" style={{ color: 'var(--accent)' }}>
+            {currentProgress}%
+          </span>
+        </button>
         <button
           onClick={handleNext}
           aria-label="Halaman Selanjutnya"
@@ -750,6 +820,69 @@ export default function EpubReader({
           <ChevronRight className="w-4 h-4" />
         </button>
       </div>
+
+      {/* Quick Jump to Page Popover */}
+      {isJumpOpen && totalPageCount && (
+        <div
+          className="fixed bottom-16 left-1/2 -translate-x-1/2 z-30 p-3 rounded-2xl border shadow-xl backdrop-blur-md flex items-center gap-2"
+          style={{
+            backgroundColor: 'var(--bg-surface-elevated)',
+            borderColor: 'var(--border-color)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <form
+            className="flex items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const parsed = parseInt(jumpInput, 10);
+              const epubBook = bookInstanceRef.current;
+              const rendition = renditionRef.current;
+              if (
+                Number.isFinite(parsed) &&
+                parsed >= 1 &&
+                parsed <= totalPageCount &&
+                epubBook?.locations.cfiFromLocation &&
+                rendition
+              ) {
+                const targetCfi = epubBook.locations.cfiFromLocation(parsed - 1);
+                if (targetCfi) {
+                  rendition.display(targetCfi);
+                }
+                setIsJumpOpen(false);
+              }
+            }}
+          >
+            <label className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+              Ke Hal.
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={totalPageCount}
+              value={jumpInput}
+              onChange={(e) => setJumpInput(e.target.value)}
+              autoFocus
+              className="w-20 px-2 py-1 rounded-lg border text-xs font-mono focus:outline-none"
+              style={{
+                backgroundColor: 'var(--bg-subtle)',
+                borderColor: 'var(--border-color)',
+                color: 'var(--text-primary)',
+              }}
+            />
+            <span className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
+              / {totalPageCount}
+            </span>
+            <button
+              type="submit"
+              className="px-2.5 py-1 rounded-lg text-xs font-semibold text-white cursor-pointer"
+              style={{ backgroundColor: 'var(--accent)' }}
+            >
+              Buka
+            </button>
+          </form>
+        </div>
+      )}
 
       {/* Selection / Annotation Popover */}
       {selectionDraft && (

@@ -16,6 +16,7 @@ import { useReaderStore } from '@/lib/store/useReaderStore';
 import { resolveColorTheme } from '@/lib/theme/colorThemes';
 import ReaderToolbar from './ReaderToolbar';
 import confetti from 'canvas-confetti';
+import { Minimize2 } from 'lucide-react';
 
 const PdfReader = dynamic(() => import('./PdfReader'), {
   ssr: false,
@@ -88,10 +89,12 @@ export default function ReaderScreen({
   initialNavigation = null,
   onBackToLibrary,
 }: ReaderScreenProps) {
-  const { settings, setActiveBook, requestNavigation } = useReaderStore();
+  const { settings, setActiveBook, requestNavigation, isControlsVisible, setZenMode } =
+    useReaderStore();
   const [toc, setToc] = useState<TableOfContentsItem[]>([]);
   const [hasCelebrated, setHasCelebrated] = useState<boolean>(false);
   const searchRunnerRef = useRef<BookSearchRunner | null>(null);
+  const wasFullscreenRef = useRef<boolean>(false);
 
   const handleRegisterSearch = useCallback((runner: BookSearchRunner | null) => {
     searchRunnerRef.current = runner;
@@ -170,6 +173,33 @@ export default function ReaderScreen({
       releaseReadingLease(tabId);
     };
   }, [book.id]);
+
+  // Sync browser Fullscreen API with Zen Mode (so mobile status bar restores on exit)
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (!settings.zenMode && document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+  }, [settings.zenMode]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const handleFullscreenChange = () => {
+      const isFs = Boolean(document.fullscreenElement);
+      if (isFs) {
+        wasFullscreenRef.current = true;
+      } else if (wasFullscreenRef.current) {
+        wasFullscreenRef.current = false;
+        if (useReaderStore.getState().settings.zenMode) {
+          setZenMode(false);
+        }
+      }
+    };
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+    };
+  }, [setZenMode]);
 
   // Prevent double scrollbars by locking document and body overflow
   useEffect(() => {
@@ -280,6 +310,26 @@ export default function ReaderScreen({
           />
         )}
       </main>
+
+      {/* Floating Exit Zen Mode Pill (hidden whenever top controls are revealed) */}
+      {settings.zenMode && !isControlsVisible && (
+        <button
+          type="button"
+          onClick={() => setZenMode(false)}
+          title="Keluar dari Zen Mode (Esc)"
+          aria-label="Keluar dari Zen Mode"
+          className="fixed right-4 z-30 flex items-center gap-1.5 px-3 py-1.5 rounded-full border shadow-lg text-xs font-semibold transition-all active:scale-95 cursor-pointer backdrop-blur-md"
+          style={{
+            bottom: 'max(1rem, env(safe-area-inset-bottom))',
+            backgroundColor: 'var(--bg-surface-elevated)',
+            borderColor: 'var(--border-color)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <Minimize2 className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+          <span>Keluar Zen</span>
+        </button>
+      )}
     </div>
   );
 }

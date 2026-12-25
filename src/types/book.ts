@@ -66,6 +66,7 @@ export interface Book {
   deletedAt?: number | null; // Soft-delete timestamp when moved to Trash
   createdAt: number;
   lastReadAt: number;
+  updatedAt?: number;
 }
 
 export interface Bookmark {

@@ -3,13 +3,19 @@
 import React, { useState } from 'react';
 import { db } from '@/lib/db';
 import {
+  applyMergedSnapshotToLocalDb,
+  buildSnapshotFromMerge,
+  commitDriveConflictResolution,
   disconnectDriveSync,
+  loadDeletedBookTombstones,
   loadDriveConfig,
   resolveAnnotationConflict,
+  resolveBookDeleteConflict,
   saveDriveConfig,
   SYNC_DATA_DISCLOSURE,
   syncWithGoogleDriveApi,
   type DriveSyncStatus,
+  type MergeSnapshotsResult,
   type SyncConflict,
   type SyncSnapshot,
 } from '@/lib/integrations/gdriveSync';
@@ -45,6 +51,11 @@ export default function GoogleDriveSyncModal({
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<SyncConflict[]>([]);
+  const [pendingResolution, setPendingResolution] = useState<{
+    fileId: string;
+    mergeResult: MergeSnapshotsResult;
+    remoteExportedAt?: number;
+  } | null>(null);
 
   if (!isOpen) return null;
 
@@ -73,12 +84,13 @@ export default function GoogleDriveSyncModal({
         collectionIds: b.collectionIds,
         deletedAt: b.deletedAt ?? null,
         lastReadAt: b.lastReadAt,
-        updatedAt: b.lastReadAt,
+        updatedAt: Math.max(b.lastReadAt, b.updatedAt ?? 0, b.deletedAt ?? 0),
       })),
       bookmarks,
       annotations,
       collections,
       flashcards,
+      deletedBookIds: loadDeletedBookTombstones(),
     };
   };
 
@@ -115,6 +127,40 @@ export default function GoogleDriveSyncModal({
         isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
       });
 
+      if (res.deferredForConflicts || res.mergeResult.conflicts.length > 0) {
+        saveDriveConfig({
+          ...config,
+          fileId: res.fileId || config.fileId,
+        });
+        setPendingResolution({
+          fileId: res.fileId,
+          mergeResult: res.mergeResult,
+          remoteExportedAt: res.remoteSnapshot?.exportedAt,
+        });
+        setConflicts(res.mergeResult.conflicts);
+        setStatus('conflict');
+        goeyToast.info(
+          `Ditemukan ${res.mergeResult.conflicts.length} konflik sinkronisasi untuk ditinjau sebelum mengunggah.`
+        );
+        return;
+      }
+
+      try {
+        await applyMergedSnapshotToLocalDb(res.mergeResult, db);
+      } catch (dbErr) {
+        saveDriveConfig({
+          ...config,
+          fileId: res.fileId,
+        });
+        setStatus('error');
+        setErrorMessage(
+          `Data Google Drive berhasil diperbarui, tetapi gagal menyimpan ke penyimpanan lokal (${
+            (dbErr as Error)?.message || 'IndexedDB error'
+          }). Klik Coba Lagi untuk menyinkronkan ulang.`
+        );
+        return;
+      }
+
       const now = Date.now();
       saveDriveConfig({
         ...config,
@@ -122,18 +168,10 @@ export default function GoogleDriveSyncModal({
         lastSyncAt: now,
       });
       setLastSyncAt(now);
-
-      if (res.mergeResult.conflicts.length > 0) {
-        setConflicts(res.mergeResult.conflicts);
-        setStatus('conflict');
-        goeyToast.info(
-          `Ditemukan ${res.mergeResult.conflicts.length} konflik sinkronisasi untuk ditinjau.`
-        );
-      } else {
-        setConflicts([]);
-        setStatus('idle');
-        goeyToast.success('Sinkronisasi Google Drive selesai.');
-      }
+      setPendingResolution(null);
+      setConflicts([]);
+      setStatus('idle');
+      goeyToast.success('Sinkronisasi Google Drive selesai.');
       onSynced?.();
     } catch (err) {
       setStatus('error');
@@ -151,19 +189,111 @@ export default function GoogleDriveSyncModal({
     goeyToast.info('Koneksi Google Drive diputus. Data lokal Anda tetap utuh.');
   };
 
+  const finalizePendingResolution = async (
+    nextMergeResult: MergeSnapshotsResult,
+    remainingConflicts: SyncConflict[]
+  ) => {
+    setConflicts(remainingConflicts);
+    if (!pendingResolution) return;
+
+    const updatedPending = {
+      ...pendingResolution,
+      mergeResult: nextMergeResult,
+    };
+    setPendingResolution(updatedPending);
+
+    if (remainingConflicts.length > 0) {
+      return;
+    }
+
+    const activeConfig = loadDriveConfig();
+    if (!activeConfig || !pendingResolution.fileId) return;
+
+    setStatus('syncing');
+    try {
+      const commitRes = await commitDriveConflictResolution({
+        config: activeConfig,
+        fileId: pendingResolution.fileId,
+        expectedRemoteExportedAt: pendingResolution.remoteExportedAt,
+        resolvedSnapshot: buildSnapshotFromMerge(activeConfig.deviceId, nextMergeResult),
+        isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
+      });
+
+      if (!commitRes.uploaded && commitRes.concurrentConflicts.length > 0) {
+        setPendingResolution({
+          fileId: commitRes.fileId,
+          mergeResult: commitRes.mergeResult,
+        });
+        setConflicts(commitRes.concurrentConflicts);
+        setStatus('conflict');
+        goeyToast.info('Ada perubahan baru di perangkat lain saat konflik ditinjau.');
+        return;
+      }
+
+      await applyMergedSnapshotToLocalDb(commitRes.mergeResult, db);
+      const now = commitRes.syncedAt ?? pendingResolution.remoteExportedAt ?? 1;
+      saveDriveConfig({
+        ...activeConfig,
+        fileId: commitRes.fileId,
+        lastSyncAt: now,
+      });
+      setLastSyncAt(now);
+      setPendingResolution(null);
+      setConflicts([]);
+      setStatus('idle');
+      goeyToast.success('Konflik diselesaikan dan tersinkron ke Google Drive.');
+      onSynced?.();
+    } catch (err) {
+      setStatus('error');
+      setErrorMessage((err as Error).message || 'Gagal menyimpan resolusi konflik.');
+    }
+  };
+
   const handleResolveAnnotation = async (
     conflict: Extract<SyncConflict, { kind: 'annotation' }>,
     choice: 'keep-local' | 'keep-remote' | 'keep-both'
   ) => {
-    const currentAnns = await db.annotations.toArray();
-    const nextAnns = resolveAnnotationConflict(currentAnns, conflict, choice);
+    const baseAnnotations =
+      pendingResolution?.mergeResult.mergedAnnotations ?? (await db.annotations.toArray());
+    const nextAnns = resolveAnnotationConflict(baseAnnotations, conflict, choice);
+    const remaining = conflicts.filter(
+      (c) => !(c.kind === 'annotation' && c.id === conflict.id)
+    );
+
+    if (pendingResolution) {
+      await finalizePendingResolution(
+        { ...pendingResolution.mergeResult, mergedAnnotations: nextAnns },
+        remaining
+      );
+      return;
+    }
+
     await db.transaction('rw', db.annotations, async () => {
       await db.annotations.clear();
       await db.annotations.bulkPut(nextAnns);
     });
-    setConflicts((prev) => prev.filter((c) => !(c.kind === 'annotation' && c.id === conflict.id)));
+    setConflicts(remaining);
     goeyToast.success('Konflik catatan diselesaikan.');
     onSynced?.();
+  };
+
+  const handleResolveBookDelete = async (
+    conflict: Extract<SyncConflict, { kind: 'book-delete' }>,
+    choice: 'keep-active' | 'delete-book'
+  ) => {
+    if (!pendingResolution) return;
+    const nextBooks = resolveBookDeleteConflict(
+      pendingResolution.mergeResult.mergedBooks,
+      conflict,
+      choice
+    );
+    const remaining = conflicts.filter(
+      (c) => !(c.kind === 'book-delete' && c.bookId === conflict.bookId)
+    );
+    await finalizePendingResolution(
+      { ...pendingResolution.mergeResult, mergedBooks: nextBooks },
+      remaining
+    );
   };
 
   const statusLabel: Record<DriveSyncStatus, string> = {
@@ -333,13 +463,33 @@ export default function GoogleDriveSyncModal({
                 ) : (
                   <div
                     key={`${c.bookId}-${idx}`}
-                    className="p-3 rounded-xl border text-[11px]"
+                    className="p-3 rounded-xl border space-y-2 text-[11px]"
                     style={{
                       backgroundColor: 'var(--bg-subtle)',
                       borderColor: 'var(--border-color)',
                     }}
                   >
-                    Konflik status hapus/pulih pada buku <strong>{c.bookTitle}</strong>. Versi aktif dipertahankan agar tidak hilang diam-diam.
+                    <p>
+                      Konflik status hapus/pulih pada buku <strong>{c.bookTitle}</strong>. Pilih status yang ingin disimpan:
+                    </p>
+                    <div className="flex flex-wrap gap-1.5 justify-end">
+                      <button
+                        type="button"
+                        onClick={() => handleResolveBookDelete(c, 'delete-book')}
+                        className="px-2.5 py-1 rounded-lg border font-semibold cursor-pointer"
+                        style={{ borderColor: 'var(--border-color)' }}
+                      >
+                        Pindahkan ke Sampah
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleResolveBookDelete(c, 'keep-active')}
+                        className="px-2.5 py-1 rounded-lg text-white font-bold cursor-pointer"
+                        style={{ backgroundColor: 'var(--accent)' }}
+                      >
+                        Pertahankan Aktif
+                      </button>
+                    </div>
                   </div>
                 )
               )}

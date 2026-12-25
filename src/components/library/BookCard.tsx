@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Image from 'next/image';
 import type { Book, Collection } from '@/types/book';
 import {
   BookOpen,
@@ -83,11 +84,13 @@ export default function BookCard({
 
           {/* Cover image or procedural fallback */}
           {book.coverUrl ? (
-            <img
+            <Image
               src={book.coverUrl}
               alt={book.title}
-              loading="lazy"
-              className="absolute inset-0 w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+              fill
+              unoptimized
+              sizes="(max-width: 640px) 50vw, 200px"
+              className="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
             />
           ) : (
             <div className="w-full h-full bg-gradient-to-br from-zinc-800 to-zinc-950 p-3.5 flex flex-col justify-between">

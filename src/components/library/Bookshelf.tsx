@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import Image from 'next/image';
 import type { Book, Collection, CollectionKind, NavigationTarget } from '@/types/book';
 import BookCard from './BookCard';
 import DropzoneUploader from './DropzoneUploader';
@@ -82,8 +83,18 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
   const [selectedFilter, setSelectedFilter] = useState<'all' | 'pdf' | 'epub' | 'txt' | 'reading' | 'completed'>('all');
   const [sortBy, setSortBy] = useState<'lastRead' | 'title' | 'progress'>('lastRead');
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isOffline, setIsOffline] = useState<boolean>(false);
-  const [isStandalone, setIsStandalone] = useState<boolean>(false);
+  const [isOffline, setIsOffline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
+  );
+  const [isStandalone] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? window.matchMedia('(display-mode: standalone)').matches ||
+        Boolean((navigator as unknown as { standalone?: boolean }).standalone)
+      : false
+  );
+  const [isOfflineReady, setIsOfflineReady] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? Boolean(window.__luminaOfflineReady) : false
+  );
   const [isBackupModalOpen, setIsBackupModalOpen] = useState<boolean>(false);
   const [isFeedbackModalOpen, setIsFeedbackModalOpen] = useState<boolean>(false);
   const [isStatsModalOpen, setIsStatsModalOpen] = useState<boolean>(false);
@@ -153,17 +164,13 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
     };
   }, [isMoreMenuOpen, isThemeMenuOpen]);
 
-  // Track online/offline & PWA installability
+  // Track online/offline, offline readiness & PWA installability
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    setIsOffline(!navigator.onLine);
-    setIsStandalone(
-      window.matchMedia('(display-mode: standalone)').matches ||
-        Boolean((navigator as unknown as { standalone?: boolean }).standalone)
-    );
 
     const handleOnline = () => setIsOffline(false);
     const handleOffline = () => setIsOffline(true);
+    const handleOfflineReady = () => setIsOfflineReady(true);
     const handleBeforeInstall = (e: Event) => {
       e.preventDefault();
       setInstallPrompt(e as BeforeInstallPromptEvent);
@@ -171,11 +178,13 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    window.addEventListener('luminaread:offline-ready', handleOfflineReady);
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
 
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('luminaread:offline-ready', handleOfflineReady);
       window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
     };
   }, []);
@@ -400,7 +409,7 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
           borderColor: 'var(--border-subtle)',
         }}
       >
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4">
           {/* Brand */}
           <div className="flex items-center gap-2.5 shrink-0">
             <div
@@ -415,7 +424,7 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
             <span className="font-editorial text-lg font-bold tracking-tight whitespace-nowrap">
               LuminaRead
             </span>
-            {isOffline && (
+            {isOffline ? (
               <span
                 className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-semibold whitespace-nowrap"
                 style={{
@@ -426,6 +435,21 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
                 <WifiOff className="w-3 h-3" />
                 Offline
               </span>
+            ) : (
+              isOfflineReady && (
+                <span
+                  title="Seluruh aset inti tersimpan di perangkat dan siap dibuka tanpa internet"
+                  className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-medium whitespace-nowrap border"
+                  style={{
+                    backgroundColor: 'var(--bg-subtle)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-muted)',
+                  }}
+                >
+                  <Check className="w-2.5 h-2.5 text-emerald-500" />
+                  Siap Offline
+                </span>
+              )
             )}
           </div>
 
@@ -466,7 +490,7 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
           </nav>
 
           {/* Right Utility & Primary CTA */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {/* Consolidated Tools Dropdown */}
             <div className="relative" ref={moreMenuRef}>
               <button
@@ -475,7 +499,7 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
                 aria-expanded={isMoreMenuOpen}
                 aria-haspopup="menu"
                 aria-label="Alat dan Pengaturan Lainnya"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border whitespace-nowrap transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+                className="inline-flex items-center justify-center gap-1 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 px-2.5 py-1.5 rounded-lg text-xs font-medium border whitespace-nowrap transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
                 style={{
                   backgroundColor: isMoreMenuOpen ? 'var(--bg-subtle)' : 'transparent',
                   borderColor: 'var(--border-subtle)',
@@ -627,10 +651,10 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
               type="button"
               onClick={() => quickFileInputRef.current?.click()}
               aria-label="Tambah Buku"
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold text-white whitespace-nowrap shrink-0 shadow-xs transition-all active:scale-95 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold text-white whitespace-nowrap shrink-0 shadow-xs transition-all active:scale-95 cursor-pointer"
               style={{ backgroundColor: 'var(--accent)' }}
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               <span className="hidden sm:inline">Tambah Buku</span>
             </button>
 
@@ -643,7 +667,7 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
                 aria-haspopup="menu"
                 aria-label="Ubah Tema Warna"
                 title="Ubah Tema Warna"
-                className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg border text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer shrink-0"
+                className="inline-flex items-center justify-center gap-1.5 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 px-2 py-1.5 rounded-lg border text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer shrink-0"
                 style={{
                   backgroundColor: isThemeMenuOpen ? 'var(--bg-subtle)' : 'transparent',
                   borderColor: 'var(--border-subtle)',
@@ -707,13 +731,75 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
                       );
                     })}
                   </div>
+                  {/* Mode Tampilan inside popover on mobile (< sm) */}
+                  <div
+                    className="sm:hidden pt-1.5 mt-1.5 border-t space-y-1.5"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <p
+                      className="px-1.5 text-[10px] font-mono font-semibold uppercase tracking-wider"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      Mode Tampilan
+                    </p>
+                    <div className="grid grid-cols-3 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTheme('light');
+                          setIsThemeMenuOpen(false);
+                        }}
+                        className="flex items-center justify-center gap-1 py-2 rounded-lg border text-[11px] font-semibold cursor-pointer"
+                        style={{
+                          backgroundColor: settings.theme === 'light' ? 'var(--accent-bg)' : 'var(--bg-subtle)',
+                          borderColor: settings.theme === 'light' ? 'var(--accent)' : 'var(--border-subtle)',
+                          color: settings.theme === 'light' ? 'var(--accent-text)' : 'var(--text-primary)',
+                        }}
+                      >
+                        <Sun className="w-3.5 h-3.5" />
+                        <span>Light</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTheme('sepia');
+                          setIsThemeMenuOpen(false);
+                        }}
+                        className="flex items-center justify-center gap-1 py-2 rounded-lg border text-[11px] font-semibold cursor-pointer"
+                        style={{
+                          backgroundColor: settings.theme === 'sepia' ? 'var(--accent-bg)' : 'var(--bg-subtle)',
+                          borderColor: settings.theme === 'sepia' ? 'var(--accent)' : 'var(--border-subtle)',
+                          color: settings.theme === 'sepia' ? 'var(--accent-text)' : 'var(--text-primary)',
+                        }}
+                      >
+                        <Coffee className="w-3.5 h-3.5" />
+                        <span>Sepia</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTheme('dark');
+                          setIsThemeMenuOpen(false);
+                        }}
+                        className="flex items-center justify-center gap-1 py-2 rounded-lg border text-[11px] font-semibold cursor-pointer"
+                        style={{
+                          backgroundColor: settings.theme === 'dark' ? 'var(--accent-bg)' : 'var(--bg-subtle)',
+                          borderColor: settings.theme === 'dark' ? 'var(--accent)' : 'var(--border-subtle)',
+                          color: settings.theme === 'dark' ? 'var(--accent-text)' : 'var(--text-primary)',
+                        }}
+                      >
+                        <Moon className="w-3.5 h-3.5" />
+                        <span>Dark</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
 
-            {/* Compact Segmented Theme Switcher */}
+            {/* Compact Segmented Theme Switcher (desktop/tablet sm+) */}
             <div
-              className="flex items-center p-0.5 rounded-lg border shrink-0"
+              className="hidden sm:flex items-center p-0.5 rounded-lg border shrink-0"
               style={{
                 backgroundColor: 'var(--bg-subtle)',
                 borderColor: 'var(--border-subtle)',
@@ -890,12 +976,15 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
               }}
             >
               <div className="flex items-center gap-3.5 min-w-0">
-                <div className="w-11 h-16 rounded-md overflow-hidden shrink-0 border border-black/10 dark:border-white/10 shadow-xs bg-zinc-900">
+                <div className="relative w-11 h-16 rounded-md overflow-hidden shrink-0 border border-black/10 dark:border-white/10 shadow-xs bg-zinc-900">
                   {latestReadingBook.coverUrl ? (
-                    <img
+                    <Image
                       src={latestReadingBook.coverUrl}
                       alt={latestReadingBook.title}
-                      className="w-full h-full object-cover"
+                      fill
+                      unoptimized
+                      sizes="44px"
+                      className="object-cover"
                     />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-[9px] font-mono text-amber-400 uppercase">

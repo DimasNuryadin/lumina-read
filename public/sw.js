@@ -1,5 +1,5 @@
 // LuminaRead Service Worker — True Offline-First PWA
-const CACHE_NAME = 'luminaread-v3';
+const CACHE_NAME = 'luminaread-v4';
 
 const CORE_ASSETS = [
   '/',
@@ -12,28 +12,99 @@ const CORE_ASSETS = [
   '/apple-touch-icon.png',
 ];
 
+function extractNextStaticAssets(html) {
+  const urls = new Set();
+  const regex = /["'](\/_next\/static\/[^"'\s<>]+\.(?:js|css)(?:\?[^"'\s<>]*)?)["']/g;
+  let match;
+  while ((match = regex.exec(html)) !== null) {
+    if (match[1]) {
+      urls.add(match[1]);
+    }
+  }
+  return Array.from(urls);
+}
+
+async function cacheUrlsSafely(cache, urls) {
+  const unique = Array.from(new Set(urls)).filter(Boolean);
+  await Promise.allSettled(
+    unique.map(async (url) => {
+      try {
+        const existing = await cache.match(url);
+        if (existing) return;
+        const res = await fetch(url, { cache: 'no-cache' });
+        if (res && res.status === 200) {
+          await cache.put(url, res);
+        }
+      } catch {
+        // Ignore individual asset failure so install can still succeed
+      }
+    })
+  );
+}
+
+async function notifyClientsOfflineReady(cachedCount) {
+  const clients = await self.clients.matchAll({ includeUncontrolled: true });
+  for (const client of clients) {
+    client.postMessage({ type: 'OFFLINE_READY', cachedCount });
+  }
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(CORE_ASSETS);
-    })
+    (async () => {
+      const cache = await caches.open(CACHE_NAME);
+      await cache.addAll(CORE_ASSETS);
+
+      try {
+        const homeRes = await fetch('/', { cache: 'no-cache' });
+        if (homeRes && homeRes.status === 200) {
+          const copy = homeRes.clone();
+          await cache.put('/', copy);
+          const html = await homeRes.text();
+          const staticAssets = extractNextStaticAssets(html);
+          await cacheUrlsSafely(cache, staticAssets);
+        }
+      } catch {
+        // Fallback to cached '/' if available
+      }
+    })()
   );
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => {
-      return Promise.all(
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(
         keys.map((key) => {
           if (key !== CACHE_NAME) {
             return caches.delete(key);
           }
         })
       );
-    })
+      await self.clients.claim();
+      const cache = await caches.open(CACHE_NAME);
+      const cachedKeys = await cache.keys();
+      await notifyClientsOfflineReady(cachedKeys.length);
+    })()
   );
-  self.clients.claim();
+});
+
+self.addEventListener('message', (event) => {
+  const data = event.data;
+  if (!data || typeof data !== 'object') return;
+
+  if (data.type === 'CACHE_URLS' && Array.isArray(data.urls)) {
+    event.waitUntil(
+      (async () => {
+        const cache = await caches.open(CACHE_NAME);
+        await cacheUrlsSafely(cache, data.urls);
+        const cachedKeys = await cache.keys();
+        await notifyClientsOfflineReady(cachedKeys.length);
+      })()
+    );
+  }
 });
 
 self.addEventListener('fetch', (event) => {

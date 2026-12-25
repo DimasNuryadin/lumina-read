@@ -1,5 +1,6 @@
 import { computeBlobSha256 } from '@/lib/backup/hash';
 import { loadCbzArchive, readCbzPageBlob } from './cbzParser';
+import { sanitizeEpubArrayBuffer } from './epubSanitizer';
 import { parseMobiBytes } from './mobiParser';
 import { decodeTxtBytes, paginateTxtContent } from './txtParser';
 import type { Book, BookFormat } from '@/types/book';
@@ -164,7 +165,8 @@ export async function parsePdfFile(file: File): Promise<Omit<Book, 'id' | 'creat
  */
 export async function parseEpubFile(file: File): Promise<Omit<Book, 'id' | 'createdAt' | 'lastReadAt' | 'readingProgress'>> {
   const ePub = (await import('epubjs')).default;
-  const arrayBuffer = await file.arrayBuffer();
+  const rawArrayBuffer = await file.arrayBuffer();
+  const arrayBuffer = await sanitizeEpubArrayBuffer(rawArrayBuffer);
   const book = ePub(arrayBuffer);
 
   let title = file.name.replace(/\.[^/.]+$/, '');

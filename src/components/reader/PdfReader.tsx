@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import type { Annotation, Book, HighlightColor, PdfRect } from '@/types/book';
 import {
   getAnnotationsByBookId,
@@ -45,7 +46,6 @@ import {
   Moon,
   Search,
   X,
-  Minimize2,
   BookOpen,
   AlertCircle,
 } from 'lucide-react';
@@ -65,14 +65,16 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
   const rightCanvasRef = useRef<HTMLCanvasElement>(null);
   const leftTextLayerRef = useRef<HTMLDivElement>(null);
   const rightTextLayerRef = useRef<HTMLDivElement>(null);
-  const leftRenderTaskRef = useRef<any>(null);
-  const rightRenderTaskRef = useRef<any>(null);
+  const leftRenderTaskRef = useRef<RenderTask | null>(null);
+  const rightRenderTaskRef = useRef<RenderTask | null>(null);
   const leftTextLayerTaskRef = useRef<{ cancel: () => void } | null>(null);
   const rightTextLayerTaskRef = useRef<{ cancel: () => void } | null>(null);
-  const pdfDocRef = useRef<any>(null);
+  const pdfDocRef = useRef<PDFDocumentProxy | null>(null);
   const pdfjsLibRef = useRef<typeof import('pdfjs-dist') | null>(null);
   const onPageChangeRef = useRef(onPageChange);
-  onPageChangeRef.current = onPageChange;
+  useEffect(() => {
+    onPageChangeRef.current = onPageChange;
+  }, [onPageChange]);
 
   const initialPage =
     typeof book.currentLocation === 'number' && book.currentLocation > 0
@@ -83,6 +85,8 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
   const [totalPages, setTotalPages] = useState<number>(book.totalLocations || 1);
   const [scale, setScale] = useState<number>(1.0);
   const [pinchRatio, setPinchRatio] = useState<number>(1.0);
+  const [isPinching, setIsPinching] = useState<boolean>(false);
+  const [isZoomedOverflow, setIsZoomedOverflow] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [slideDirection, setSlideDirection] = useState<'next' | 'prev'>('next');
   const [isAnimating, setIsAnimating] = useState<boolean>(false);
@@ -184,10 +188,12 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
         const ctx = offscreen.getContext('2d', { willReadFrequently: true });
         if (!ctx) return;
 
-        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+        await page.render({ canvas: offscreen, canvasContext: ctx, viewport: vp }).promise;
         const img = ctx.getImageData(0, 0, offscreen.width, offscreen.height);
         const box = detectPageContentBounds(img.data, offscreen.width, offscreen.height);
         setAutoCropCache((prev) => ({ ...prev, [pageNum]: box }));
+        offscreen.width = 0;
+        offscreen.height = 0;
       } catch (e) {
         console.debug('Auto-crop detection skipped for page', pageNum, e);
       } finally {
@@ -238,6 +244,12 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
   useEffect(() => {
     let isCancelled = false;
 
+    const previewCache = previewCacheRef.current;
+    const autoCropInFlight = autoCropInFlightRef.current;
+    const leftCanvasEl = leftCanvasRef.current;
+    const rightCanvasEl = rightCanvasRef.current;
+    let loadingTaskRef: { destroy?: () => Promise<void> } | null = null;
+
     async function loadPdf() {
       setIsLoading(true);
       setAutoCropCache({});
@@ -256,9 +268,14 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
           cMapUrl: '/cmaps/',
           cMapPacked: true,
         });
+        loadingTaskRef = loadingTask;
 
         const doc = await loadingTask.promise;
-        if (isCancelled) return;
+        if (isCancelled) {
+          doc.cleanup(false).catch(() => {});
+          loadingTask.destroy().catch(() => {});
+          return;
+        }
 
         pdfDocRef.current = doc;
         setTotalPages(doc.numPages);
@@ -307,19 +324,22 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
 
     return () => {
       isCancelled = true;
-      if (leftRenderTaskRef.current) {
-        try {
-          leftRenderTaskRef.current.cancel();
-        } catch (e) {
-          console.debug(e);
-        }
+      if (pdfDocRef.current) {
+        pdfDocRef.current.cleanup(false).catch(() => {});
+        pdfDocRef.current = null;
       }
-      if (rightRenderTaskRef.current) {
-        try {
-          rightRenderTaskRef.current.cancel();
-        } catch (e) {
-          console.debug(e);
-        }
+      if (loadingTaskRef?.destroy) {
+        loadingTaskRef.destroy().catch(() => {});
+      }
+      previewCache.clear();
+      autoCropInFlight.clear();
+      if (leftCanvasEl) {
+        leftCanvasEl.width = 0;
+        leftCanvasEl.height = 0;
+      }
+      if (rightCanvasEl) {
+        rightCanvasEl.width = 0;
+        rightCanvasEl.height = 0;
       }
     };
   }, [book, setStoreTotalPages]);
@@ -334,16 +354,20 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
   // Trigger auto-crop detection for visible pages
   useEffect(() => {
     if (isLoading || pdfCropMode !== 'auto') return;
-    if (isScrollMode) {
-      for (const p of getVisibleScrollWindow(currentPage, totalPages, 2)) {
-        ensureAutoCropForPage(p);
+    const pagesToDetect = isScrollMode
+      ? getVisibleScrollWindow(currentPage, totalPages, 2)
+      : isTwoPage
+      ? rightPage
+        ? [leftPage, rightPage]
+        : [leftPage]
+      : [currentPage];
+
+    const timer = window.setTimeout(() => {
+      for (const p of pagesToDetect) {
+        void ensureAutoCropForPage(p);
       }
-    } else if (isTwoPage) {
-      ensureAutoCropForPage(leftPage);
-      if (rightPage) ensureAutoCropForPage(rightPage);
-    } else {
-      ensureAutoCropForPage(currentPage);
-    }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [
     isLoading,
     pdfCropMode,
@@ -404,7 +428,7 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
     async (
       pageNum: number,
       canvas: HTMLCanvasElement | null,
-      taskRef: React.MutableRefObject<any>,
+      taskRef: React.MutableRefObject<RenderTask | null>,
       textLayerEl: HTMLDivElement | null,
       textLayerTaskRef: React.MutableRefObject<{ cancel: () => void } | null>
     ) => {
@@ -435,7 +459,7 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
 
-        const dpr = window.devicePixelRatio || 1;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const viewport = page.getViewport({ scale });
 
         canvas.width = Math.floor(viewport.width * dpr);
@@ -446,6 +470,7 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
         const renderContext = {
+          canvas,
           canvasContext: ctx,
           viewport: viewport,
         };
@@ -465,7 +490,7 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
           const textContent = await page.getTextContent();
           const hasText = Array.isArray(textContent?.items)
             ? textContent.items.some(
-                (item: { str?: string }) => typeof item?.str === 'string' && item.str.trim().length > 0
+                (item) => 'str' in item && typeof item.str === 'string' && item.str.trim().length > 0
               )
             : false;
 
@@ -484,8 +509,8 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
             textLayerTaskRef.current = null;
           }
         }
-      } catch (err: any) {
-        if (err?.name !== 'RenderingCancelledException') {
+      } catch (err: unknown) {
+        if (!(err instanceof Error && err.name === 'RenderingCancelledException')) {
           console.error(`PDF Page ${pageNum} render error:`, err);
         }
       }
@@ -573,7 +598,7 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
 
-        const dpr = window.devicePixelRatio || 1;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const viewport = page.getViewport({ scale });
 
         canvas.width = Math.floor(viewport.width * dpr);
@@ -582,7 +607,7 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
         canvas.style.height = `${Math.floor(viewport.height)}px`;
 
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        const task = page.render({ canvasContext: ctx, viewport });
+        const task = page.render({ canvas, canvasContext: ctx, viewport });
         if (renderTaskRef) {
           renderTaskRef.current = task;
         }
@@ -601,7 +626,7 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
           const textContent = await page.getTextContent();
           const hasText = Array.isArray(textContent?.items)
             ? textContent.items.some(
-                (item: { str?: string }) => typeof item?.str === 'string' && item.str.trim().length > 0
+                (item) => 'str' in item && typeof item.str === 'string' && item.str.trim().length > 0
               )
             : false;
 
@@ -618,8 +643,8 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
             await textLayer.render();
           }
         }
-      } catch (err: any) {
-        if (err?.name !== 'RenderingCancelledException') {
+      } catch (err: unknown) {
+        if (!(err instanceof Error && err.name === 'RenderingCancelledException')) {
           console.error(`PDF Scroll Page ${pageNum} render error:`, err);
         }
       }
@@ -699,7 +724,6 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
     if (isLoading) return;
 
     setStoreCurrentPage(currentPage);
-    setJumpInput(String(currentPage));
 
     if (onPageChangeRef.current) {
       onPageChangeRef.current(effectiveProgressPage, totalPages);
@@ -777,8 +801,10 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
         const ctx = offscreen.getContext('2d');
         if (!ctx) return null;
 
-        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+        await page.render({ canvas: offscreen, canvasContext: ctx, viewport: vp }).promise;
         const url = offscreen.toDataURL('image/webp', 0.6);
+        offscreen.width = 0;
+        offscreen.height = 0;
         // Keep at most 2 cached preview snapshots to bound memory
         if (previewCacheRef.current.size >= 2) {
           const oldestKey = previewCacheRef.current.keys().next().value;
@@ -947,6 +973,7 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
         startScale: scale,
         active: true,
       };
+      setIsPinching(true);
       return;
     }
 
@@ -973,6 +1000,7 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
       if (e.touches.length < 2) {
         const committed = Math.min(3.0, Math.max(0.35, Number((pinchRef.current.startScale * pinchRatio).toFixed(2))));
         pinchRef.current.active = false;
+        setIsPinching(false);
         setPinchRatio(1.0);
         applyZoomWithCenter(committed);
       }
@@ -1024,6 +1052,21 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
     },
     []
   );
+
+  useEffect(() => {
+    const checkOverflow = () => {
+      const stage = stageRef.current;
+      setIsZoomedOverflow(
+        Boolean(stage && stage.scrollWidth > stage.clientWidth + 6)
+      );
+    };
+    const rafId = requestAnimationFrame(checkOverflow);
+    window.addEventListener('resize', checkOverflow);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', checkOverflow);
+    };
+  }, [scale, currentPage, isTwoPage, isScrollMode, isLoading]);
 
   const handleSavePdfAnnotation = async (color: HighlightColor, note?: string) => {
     if (!selectionDraft) return;
@@ -1152,22 +1195,6 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
               'radial-gradient(circle at 50% 45%, rgba(245, 158, 11, 0.05) 0%, rgba(12, 12, 14, 0) 70%)',
           }}
         />
-      )}
-
-      {/* Floating Exit Zen Mode Button if in Zen Mode */}
-      {settings.zenMode && (
-        <button
-          onClick={toggleZenMode}
-          title="Keluar dari Zen Mode (Esc)"
-          className="fixed top-4 right-4 z-50 flex items-center gap-1.5 px-3 py-1.5 rounded-full border shadow-lg text-xs font-bold transition-all hover:scale-105 active:scale-95 bg-white/80 dark:bg-stone-900/80 backdrop-blur-md opacity-40 hover:opacity-100"
-          style={{
-            borderColor: 'var(--border-color)',
-            color: 'var(--text-primary)',
-          }}
-        >
-          <Minimize2 className="w-3.5 h-3.5" />
-          <span>Keluar Zen Mode</span>
-        </button>
       )}
 
       {/* Loading Skeleton */}
@@ -1351,8 +1378,8 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
           canTurnPrev={!isPrevDisabled}
           isInteractionBlocked={
             Boolean(selectionDraft) ||
-            pinchRef.current.active ||
-            (stageRef.current ? stageRef.current.scrollWidth > stageRef.current.clientWidth + 6 : false)
+            isPinching ||
+            isZoomedOverflow
           }
           onCommitTurn={handleCommitTurn}
           prepareTurnPreview={prepareTurnPreview}
@@ -1401,8 +1428,18 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
                           : undefined,
                     }}
                     onClick={handleSingleCanvasTap}
-                    onMouseUp={() => handleTextSelectionCheck(currentPage, leftTextLayerRef.current)}
-                    onTouchEnd={() => handleTextSelectionCheck(currentPage, leftTextLayerRef.current)}
+                    onMouseUp={(e) =>
+                      handleTextSelectionCheck(
+                        currentPage,
+                        e.currentTarget.querySelector('.pdf-text-layer') as HTMLDivElement | null
+                      )
+                    }
+                    onTouchEnd={(e) =>
+                      handleTextSelectionCheck(
+                        currentPage,
+                        e.currentTarget.querySelector('.pdf-text-layer') as HTMLDivElement | null
+                      )
+                    }
                   >
                     <canvas
                       ref={leftCanvasRef}
@@ -1455,8 +1492,18 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
                   e.stopPropagation();
                   handlePrevPage();
                 }}
-                onMouseUp={() => handleTextSelectionCheck(leftPage, leftTextLayerRef.current)}
-                onTouchEnd={() => handleTextSelectionCheck(leftPage, leftTextLayerRef.current)}
+                onMouseUp={(e) =>
+                  handleTextSelectionCheck(
+                    leftPage,
+                    e.currentTarget.querySelector('.pdf-text-layer') as HTMLDivElement | null
+                  )
+                }
+                onTouchEnd={(e) =>
+                  handleTextSelectionCheck(
+                    leftPage,
+                    e.currentTarget.querySelector('.pdf-text-layer') as HTMLDivElement | null
+                  )
+                }
               >
                 <canvas ref={leftCanvasRef} className="block cursor-pointer" />
                 {renderHighlightLayer(leftPage)}
@@ -1499,8 +1546,18 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
                       e.stopPropagation();
                       handleNextPage();
                     }}
-                    onMouseUp={() => handleTextSelectionCheck(rightPage, rightTextLayerRef.current)}
-                    onTouchEnd={() => handleTextSelectionCheck(rightPage, rightTextLayerRef.current)}
+                    onMouseUp={(e) =>
+                      handleTextSelectionCheck(
+                        rightPage,
+                        e.currentTarget.querySelector('.pdf-text-layer') as HTMLDivElement | null
+                      )
+                    }
+                    onTouchEnd={(e) =>
+                      handleTextSelectionCheck(
+                        rightPage,
+                        e.currentTarget.querySelector('.pdf-text-layer') as HTMLDivElement | null
+                      )
+                    }
                   >
                     <canvas ref={rightCanvasRef} className="block cursor-pointer" />
                     {renderHighlightLayer(rightPage)}
@@ -1568,8 +1625,9 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
         <button
           onClick={handlePrevPage}
           disabled={isPrevDisabled}
-          className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-30 active:scale-90 shrink-0"
+          className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-30 active:scale-90 shrink-0 cursor-pointer"
           title="Halaman Sebelumnya"
+          aria-label="Halaman Sebelumnya"
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
@@ -1581,7 +1639,7 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
             setIsJumpOpen(true);
           }}
           title="Klik untuk Melompat ke Halaman Tertentu"
-          className="text-xs font-mono tabular-nums font-bold px-2 py-0.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 min-w-[54px] sm:min-w-[75px] text-center tracking-tight transition-all shrink-0"
+          className="min-h-[44px] sm:min-h-0 text-xs font-mono tabular-nums font-bold px-2 py-0.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 min-w-[54px] sm:min-w-[75px] text-center tracking-tight transition-all shrink-0 cursor-pointer"
           style={{ color: 'var(--text-primary)' }}
         >
           {isTwoPage && rightPage
@@ -1592,8 +1650,9 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
         <button
           onClick={handleNextPage}
           disabled={isNextDisabled}
-          className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-30 active:scale-90 shrink-0"
+          className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-30 active:scale-90 shrink-0 cursor-pointer"
           title="Halaman Selanjutnya"
+          aria-label="Halaman Selanjutnya"
         >
           <ChevronRight className="w-4 h-4" />
         </button>

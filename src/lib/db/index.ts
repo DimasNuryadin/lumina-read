@@ -174,19 +174,34 @@ export async function updateBookPositionHistory(
 }
 
 export async function moveBookToTrash(id: string): Promise<void> {
-  await db.books.update(id, { deletedAt: Date.now() });
+  const now = Date.now();
+  await db.books.update(id, { deletedAt: now, updatedAt: now });
 }
 
 export async function restoreBookFromTrash(id: string): Promise<void> {
-  await db.books.update(id, { deletedAt: null });
+  await db.books.update(id, { deletedAt: null, updatedAt: Date.now() });
 }
 
 export async function permanentlyDeleteBook(id: string): Promise<void> {
-  await db.transaction('rw', db.books, db.bookmarks, db.annotations, async () => {
+  const existing = await db.books.get(id);
+  await db.transaction('rw', db.books, db.bookmarks, db.annotations, db.flashcards, async () => {
     await db.bookmarks.where('bookId').equals(id).delete();
     await db.annotations.where('bookId').equals(id).delete();
+    await db.flashcards.where('bookId').equals(id).delete();
     await db.books.delete(id);
   });
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      const key = 'luminaread_deleted_book_tombstones';
+      const raw = window.localStorage.getItem(key);
+      const list = raw ? (JSON.parse(raw) as Array<{ id: string; contentHash?: string; deletedAt: number }>) : [];
+      const filtered = list.filter((t) => t.id !== id);
+      filtered.push({ id, contentHash: existing?.contentHash, deletedAt: Date.now() });
+      window.localStorage.setItem(key, JSON.stringify(filtered.slice(-200)));
+    } catch {
+      // ignore storage errors
+    }
+  }
 }
 
 export async function deleteBook(id: string): Promise<void> {

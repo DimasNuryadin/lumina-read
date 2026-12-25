@@ -102,13 +102,11 @@ function getMimeTypeForFormat(format: BookFormat): string {
  * Computes scope and size summary before exporting a local backup archive.
  */
 export async function getBackupExportSummary(): Promise<BackupExportSummary> {
-  const [books, bookmarks, annotations, collections, readingStats, flashcards] = await Promise.all([
+  const [books, bookmarks, annotations, collections] = await Promise.all([
     db.books.toArray(),
     db.bookmarks.toArray(),
     db.annotations.toArray(),
     db.collections.toArray(),
-    db.readingStats.toArray(),
-    db.flashcards.toArray(),
   ]);
 
   const totalBinaryBytes = books.reduce(

@@ -84,6 +84,7 @@ export default function CbzReader({
     void load();
     return () => {
       cancelled = true;
+      zipRef.current = null;
     };
   }, [book.fileData, initialPage, setTotalPages, setStoreCurrentPage]);
 

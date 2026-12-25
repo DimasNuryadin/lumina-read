@@ -395,7 +395,7 @@ export default function ReaderToolbar({
             <button
               onClick={onBackToLibrary}
               aria-label="Kembali ke Rak Buku"
-              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border transition-all active:scale-95 text-xs font-semibold shrink-0 cursor-pointer"
+              className="flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 px-2.5 sm:px-3 py-1.5 rounded-lg border transition-all active:scale-95 text-xs font-semibold shrink-0 cursor-pointer"
               style={{
                 backgroundColor: 'var(--bg-subtle)',
                 borderColor: 'var(--border-color)',
@@ -424,7 +424,7 @@ export default function ReaderToolbar({
 
           {/* Action Toolbar */}
           <div
-            className="flex items-center gap-0.5 sm:gap-1.5 px-1.5 sm:px-2.5 py-1 sm:py-1.5 rounded-2xl border shadow-sm shrink-0"
+            className="flex items-center gap-0.5 sm:gap-1.5 px-1 sm:px-2.5 py-0.5 sm:py-1.5 rounded-2xl border shadow-sm shrink-0"
             style={{
               backgroundColor: 'var(--bg-surface)',
               borderColor: 'var(--border-color)',
@@ -439,7 +439,7 @@ export default function ReaderToolbar({
               }}
               title="Daftar Isi (T)"
               aria-label="Daftar Isi"
-              className="p-1.5 sm:p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+              className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
             >
               <List className="w-4 h-4" />
             </button>
@@ -449,7 +449,7 @@ export default function ReaderToolbar({
               onClick={handleToggleBookmark}
               title={isBookmarkedCurrent ? 'Hapus Bookmark (B)' : 'Tambah Bookmark (B)'}
               aria-label={isBookmarkedCurrent ? 'Hapus Bookmark' : 'Tambah Bookmark'}
-              className="p-1.5 sm:p-2 rounded-xl transition-all"
+              className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center p-2 rounded-xl transition-all cursor-pointer"
               style={{
                 color: isBookmarkedCurrent ? 'var(--accent)' : 'inherit',
                 backgroundColor: isBookmarkedCurrent ? 'var(--accent-bg)' : 'transparent',
@@ -466,7 +466,7 @@ export default function ReaderToolbar({
               }}
               title="Daftar Bookmark"
               aria-label={`Daftar Bookmark (${bookmarks.length})`}
-              className="hidden sm:flex p-1.5 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors text-xs font-bold items-center gap-1"
+              className="hidden sm:flex p-1.5 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors text-xs font-bold items-center gap-1 cursor-pointer"
             >
               <span
                 className="px-2 py-0.5 rounded-full text-[11px] font-bold"
@@ -479,7 +479,7 @@ export default function ReaderToolbar({
               </span>
             </button>
 
-            {/* Search in book button */}
+            {/* Search in book button (visible on sm+; accessible inside Sidebar on mobile) */}
             <button
               onClick={() => {
                 setActiveSidebarTab('search');
@@ -487,12 +487,12 @@ export default function ReaderToolbar({
               }}
               title="Cari dalam Buku"
               aria-label="Cari dalam Buku"
-              className="p-1.5 sm:p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+              className="hidden sm:flex p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
             >
               <Search className="w-4 h-4" />
             </button>
 
-            {/* Annotations / Highlights button */}
+            {/* Annotations / Highlights button (visible on sm+; accessible inside Sidebar on mobile) */}
             <button
               onClick={() => {
                 setActiveSidebarTab('annotations');
@@ -500,7 +500,7 @@ export default function ReaderToolbar({
               }}
               title="Sorotan & Catatan"
               aria-label="Sorotan & Catatan"
-              className="relative p-1.5 sm:p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+              className="hidden sm:flex relative p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
             >
               <Highlighter className="w-4 h-4" />
               {annotations.length > 0 && (
@@ -521,7 +521,7 @@ export default function ReaderToolbar({
               }}
               title="Pengaturan Tampilan (S)"
               aria-label="Pengaturan Tampilan"
-              className="p-1.5 sm:p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+              className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
             >
               <Settings className="w-4 h-4" />
             </button>
@@ -531,17 +531,17 @@ export default function ReaderToolbar({
               onClick={() => setIsShortcutHelpOpen(true)}
               title="Pintasan Keyboard (?)"
               aria-label="Pintasan Keyboard"
-              className="hidden sm:flex p-1.5 sm:p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+              className="hidden sm:flex p-1.5 sm:p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
             >
               <Keyboard className="w-4 h-4" />
             </button>
 
-            {/* Optional AI Assistant button (L8b) */}
+            {/* Optional AI Assistant button (L8b, sm+ in top bar) */}
             <button
               onClick={() => setIsAiReaderModalOpen(true)}
               title="Asisten Baca AI (Opsional)"
               aria-label="Asisten Baca AI"
-              className="p-1.5 sm:p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+              className="hidden sm:flex p-2 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
             >
               <Bot className="w-4 h-4" />
             </button>
@@ -551,7 +551,7 @@ export default function ReaderToolbar({
               onClick={handleToggleZen}
               title={settings.zenMode ? 'Keluar dari Mode Layar Penuh' : 'Mode Layar Penuh (Zen Mode)'}
               aria-label={settings.zenMode ? 'Keluar dari Mode Layar Penuh' : 'Mode Layar Penuh'}
-              className="p-1.5 sm:p-2 rounded-xl transition-all"
+              className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center p-2 rounded-xl transition-all cursor-pointer"
               style={{
                 color: settings.zenMode ? 'var(--accent)' : 'inherit',
                 backgroundColor: settings.zenMode ? 'var(--accent-bg)' : 'transparent',

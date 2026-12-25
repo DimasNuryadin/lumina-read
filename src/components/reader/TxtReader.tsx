@@ -108,7 +108,7 @@ export default function TxtReader({
     return () => {
       cancelled = true;
     };
-  }, [book.id, book.fileData, initialPage, setTotalPages, setStoreCurrentPage, setAnnotations]);
+  }, [book.id, book.fileData, book.format, book.title, initialPage, setTotalPages, setStoreCurrentPage, setAnnotations]);
 
   // Register incremental TXT search
   useEffect(() => {

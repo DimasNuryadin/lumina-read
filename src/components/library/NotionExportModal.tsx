@@ -50,8 +50,10 @@ export default function NotionExportModal({
       books: activeBooks,
       annotations,
       bookIdFilter: bookFilter,
+      targetId,
+      targetType,
     });
-  }, [activeBooks, annotations, bookFilter, logVersion]);
+  }, [activeBooks, annotations, bookFilter, targetId, targetType, logVersion]);
 
   if (!isOpen) return null;
 
