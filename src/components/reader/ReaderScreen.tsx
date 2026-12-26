@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { Component, Suspense, lazy, useState, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import type { Book, NavigationTarget, TableOfContentsItem } from '@/types/book';
 import type { BookSearchRunner } from '@/lib/reader/search';
@@ -18,35 +18,11 @@ import ReaderToolbar from './ReaderToolbar';
 import confetti from 'canvas-confetti';
 import { Minimize2 } from 'lucide-react';
 
-const PdfReader = dynamic(() => import('./PdfReader'), {
-  ssr: false,
-  loading: () => (
-    <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
-      <div
-        className="w-10 h-10 border-3 border-t-transparent rounded-full animate-spin"
-        style={{ borderColor: 'var(--accent)', borderTopColor: 'transparent' }}
-      />
-      <p className="text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>
-        Menyiapkan dokumen PDF...
-      </p>
-    </div>
-  ),
-});
+export const loadPdfReader = () => import('./PdfReader');
+export const loadEpubReader = () => import('./EpubReader');
 
-const EpubReader = dynamic(() => import('./EpubReader'), {
-  ssr: false,
-  loading: () => (
-    <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
-      <div
-        className="w-10 h-10 border-3 border-t-transparent rounded-full animate-spin"
-        style={{ borderColor: 'var(--accent)', borderTopColor: 'transparent' }}
-      />
-      <p className="text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>
-        Menyiapkan e-book EPUB...
-      </p>
-    </div>
-  ),
-});
+const PdfReader = lazy(loadPdfReader);
+const EpubReader = lazy(loadEpubReader);
 
 const TxtReader = dynamic(() => import('./TxtReader'), {
   ssr: false,
@@ -82,6 +58,64 @@ interface ReaderScreenProps {
   book: Book;
   initialNavigation?: NavigationTarget | null;
   onBackToLibrary: () => void;
+}
+
+interface ReaderErrorBoundaryProps {
+  onBackToLibrary: () => void;
+  children: React.ReactNode;
+}
+
+class ReaderErrorBoundary extends Component<
+  ReaderErrorBoundaryProps,
+  { hasError: boolean }
+> {
+  constructor(props: ReaderErrorBoundaryProps) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          className="max-w-sm mx-auto p-6 rounded-2xl border text-center space-y-3 shadow-lg"
+          style={{
+            backgroundColor: 'var(--bg-surface-elevated)',
+            borderColor: 'var(--border-color)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <p className="text-sm font-bold">Pembaca buku gagal dimuat</p>
+          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            Sebagian aset pembaca belum tersedia secara offline. Muat ulang saat terhubung internet atau kembali ke rak buku.
+          </p>
+          <div className="flex items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={this.props.onBackToLibrary}
+              className="px-3.5 py-2 rounded-lg border text-xs font-semibold cursor-pointer"
+              style={{ borderColor: 'var(--border-color)' }}
+            >
+              Kembali ke Rak
+            </button>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-3.5 py-2 rounded-lg text-xs font-semibold text-white cursor-pointer"
+              style={{ backgroundColor: 'var(--accent)' }}
+            >
+              Coba Lagi
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
 }
 
 export default function ReaderScreen({
@@ -281,34 +315,50 @@ export default function ReaderScreen({
           settings.zenMode ? 'px-2 py-3 sm:px-6 sm:py-4' : 'px-3 pt-14 pb-16 sm:px-8 sm:pt-16 sm:pb-16'
         }`}
       >
-        {book.format === 'pdf' ? (
-          <PdfReader
-            book={book}
-            onPageChange={handleProgressUpdate}
-            onRegisterSearch={handleRegisterSearch}
-          />
-        ) : book.format === 'txt' || book.format === 'mobi' ? (
-          <TxtReader
-            book={book}
-            onTocLoaded={setToc}
-            onPageChange={handleProgressUpdate}
-            onRegisterSearch={handleRegisterSearch}
-          />
-        ) : book.format === 'cbz' ? (
-          <CbzReader
-            book={book}
-            onTocLoaded={setToc}
-            onPageChange={handleProgressUpdate}
-            onRegisterSearch={handleRegisterSearch}
-          />
-        ) : (
-          <EpubReader
-            book={book}
-            onTocLoaded={setToc}
-            onLocationChange={handleEpubLocationChange}
-            onRegisterSearch={handleRegisterSearch}
-          />
-        )}
+        <ReaderErrorBoundary onBackToLibrary={onBackToLibrary}>
+          <Suspense
+            fallback={
+              <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
+                <div
+                  className="w-10 h-10 border-3 border-t-transparent rounded-full animate-spin"
+                  style={{ borderColor: 'var(--accent)', borderTopColor: 'transparent' }}
+                />
+                <p className="text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                  Menyiapkan pembaca buku...
+                </p>
+              </div>
+            }
+          >
+            {book.format === 'pdf' ? (
+              <PdfReader
+                book={book}
+                onPageChange={handleProgressUpdate}
+                onRegisterSearch={handleRegisterSearch}
+              />
+            ) : book.format === 'txt' || book.format === 'mobi' ? (
+              <TxtReader
+                book={book}
+                onTocLoaded={setToc}
+                onPageChange={handleProgressUpdate}
+                onRegisterSearch={handleRegisterSearch}
+              />
+            ) : book.format === 'cbz' ? (
+              <CbzReader
+                book={book}
+                onTocLoaded={setToc}
+                onPageChange={handleProgressUpdate}
+                onRegisterSearch={handleRegisterSearch}
+              />
+            ) : (
+              <EpubReader
+                book={book}
+                onTocLoaded={setToc}
+                onLocationChange={handleEpubLocationChange}
+                onRegisterSearch={handleRegisterSearch}
+              />
+            )}
+          </Suspense>
+        </ReaderErrorBoundary>
       </main>
 
       {/* Floating Exit Zen Mode Pill (hidden whenever top controls are revealed) */}

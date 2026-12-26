@@ -1,5 +1,5 @@
 // LuminaRead Service Worker — True Offline-First PWA
-const CACHE_NAME = 'luminaread-v4';
+const CACHE_NAME = 'luminaread-v6';
 
 const CORE_ASSETS = [
   '/',
@@ -24,52 +24,83 @@ function extractNextStaticAssets(html) {
   return Array.from(urls);
 }
 
-async function cacheUrlsSafely(cache, urls) {
+async function cacheUrlsWithReport(cache, urls) {
   const unique = Array.from(new Set(urls)).filter(Boolean);
-  await Promise.allSettled(
+  const cached = [];
+  const failed = [];
+
+  await Promise.all(
     unique.map(async (url) => {
       try {
         const existing = await cache.match(url);
-        if (existing) return;
+        if (existing) {
+          cached.push(url);
+          return;
+        }
         const res = await fetch(url, { cache: 'no-cache' });
         if (res && res.status === 200) {
           await cache.put(url, res);
+          cached.push(url);
+        } else {
+          failed.push(url);
         }
       } catch {
-        // Ignore individual asset failure so install can still succeed
+        failed.push(url);
       }
     })
   );
+
+  return { cached, failed };
 }
 
-async function notifyClientsOfflineReady(cachedCount) {
+async function verifyUrlsCached(cache, urls) {
+  const unique = Array.from(new Set(urls)).filter(Boolean);
+  if (unique.length === 0) return { ok: true, missing: [] };
+  const missing = [];
+  for (const url of unique) {
+    const match = await cache.match(url);
+    if (!match) missing.push(url);
+  }
+  return { ok: missing.length === 0, missing };
+}
+
+async function broadcastOfflineStatus(status) {
   const clients = await self.clients.matchAll({ includeUncontrolled: true });
   for (const client of clients) {
-    client.postMessage({ type: 'OFFLINE_READY', cachedCount });
+    client.postMessage({ type: 'OFFLINE_STATUS', ...status });
   }
 }
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
-      const cache = await caches.open(CACHE_NAME);
-      await cache.addAll(CORE_ASSETS);
-
       try {
         const homeRes = await fetch('/', { cache: 'no-cache' });
-        if (homeRes && homeRes.status === 200) {
-          const copy = homeRes.clone();
-          await cache.put('/', copy);
-          const html = await homeRes.text();
-          const staticAssets = extractNextStaticAssets(html);
-          await cacheUrlsSafely(cache, staticAssets);
+        if (!homeRes || homeRes.status !== 200) {
+          throw new Error('Failed to fetch / for precache');
         }
-      } catch {
-        // Fallback to cached '/' if available
+
+        const copy = homeRes.clone();
+        const html = await homeRes.text();
+        const staticAssets = extractNextStaticAssets(html);
+
+        const cache = await caches.open(CACHE_NAME);
+        const coreReport = await cacheUrlsWithReport(cache, CORE_ASSETS);
+        const staticReport = await cacheUrlsWithReport(cache, staticAssets);
+
+        if (coreReport.failed.length > 0 || staticReport.failed.length > 0) {
+          await caches.delete(CACHE_NAME);
+          throw new Error('Failed to precache required assets');
+        }
+
+        await cache.put('/', copy);
+        await self.skipWaiting();
+      } catch (err) {
+        await caches.delete(CACHE_NAME);
+        throw err;
       }
     })()
   );
-  self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
@@ -78,15 +109,12 @@ self.addEventListener('activate', (event) => {
       const keys = await caches.keys();
       await Promise.all(
         keys.map((key) => {
-          if (key !== CACHE_NAME) {
+          if (key.startsWith('luminaread-') && key !== CACHE_NAME) {
             return caches.delete(key);
           }
         })
       );
       await self.clients.claim();
-      const cache = await caches.open(CACHE_NAME);
-      const cachedKeys = await cache.keys();
-      await notifyClientsOfflineReady(cachedKeys.length);
     })()
   );
 });
@@ -95,13 +123,43 @@ self.addEventListener('message', (event) => {
   const data = event.data;
   if (!data || typeof data !== 'object') return;
 
-  if (data.type === 'CACHE_URLS' && Array.isArray(data.urls)) {
+  if (data.type === 'CACHE_AND_VERIFY') {
     event.waitUntil(
       (async () => {
         const cache = await caches.open(CACHE_NAME);
-        await cacheUrlsSafely(cache, data.urls);
-        const cachedKeys = await cache.keys();
-        await notifyClientsOfflineReady(cachedKeys.length);
+        const coreUrls = Array.isArray(data.coreUrls) ? data.coreUrls : [];
+        const pdfUrls = Array.isArray(data.pdfUrls) ? data.pdfUrls : [];
+        const epubUrls = Array.isArray(data.epubUrls) ? data.epubUrls : [];
+
+        const allUrls = [...CORE_ASSETS, ...coreUrls, ...pdfUrls, ...epubUrls];
+        const report = await cacheUrlsWithReport(cache, allUrls);
+
+        const coreCheck = await verifyUrlsCached(cache, [...CORE_ASSETS, ...coreUrls]);
+        const pdfCheck = await verifyUrlsCached(cache, ['/pdf.worker.min.mjs', ...pdfUrls]);
+        const epubCheck = await verifyUrlsCached(cache, epubUrls);
+
+        const failedUrls = Array.from(
+          new Set([...report.failed, ...coreCheck.missing, ...pdfCheck.missing, ...epubCheck.missing])
+        );
+        const coreOk = coreCheck.ok;
+        const pdfOk = pdfCheck.ok && pdfUrls.length > 0;
+        const epubOk = epubCheck.ok && epubUrls.length > 0;
+        const ready = coreOk && pdfOk && epubOk && failedUrls.length === 0;
+        const keys = await cache.keys();
+
+        const status = {
+          ready,
+          coreOk,
+          pdfOk,
+          epubOk,
+          failedUrls,
+          cachedCount: keys.length,
+        };
+
+        if (event.ports && event.ports[0]) {
+          event.ports[0].postMessage(status);
+        }
+        await broadcastOfflineStatus(status);
       })()
     );
   }
@@ -121,7 +179,22 @@ self.addEventListener('fetch', (event) => {
         .then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200) {
             const copy = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('/', copy));
+            const htmlPromise = networkResponse.clone().text();
+            event.waitUntil(
+              (async () => {
+                try {
+                  const html = await htmlPromise;
+                  const staticAssets = extractNextStaticAssets(html);
+                  const cache = await caches.open(CACHE_NAME);
+                  const report = await cacheUrlsWithReport(cache, staticAssets);
+                  if (report.failed.length === 0) {
+                    await cache.put('/', copy);
+                  }
+                } catch {
+                  // Keep existing cached '/' intact if asset caching fails
+                }
+              })()
+            );
           }
           return networkResponse;
         })

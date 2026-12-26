@@ -48,6 +48,7 @@ import {
   X,
   BookOpen,
   AlertCircle,
+  SlidersHorizontal,
 } from 'lucide-react';
 
 interface PdfReaderProps {
@@ -111,9 +112,10 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
   const [reflowData, setReflowData] = useState<PdfReflowResult | null>(null);
   const [reflowLoading, setReflowLoading] = useState<boolean>(false);
 
-  // Jump to Page Popover State
+  // Jump to Page & Mobile Display Panel State
   const [isJumpOpen, setIsJumpOpen] = useState<boolean>(false);
   const [jumpInput, setJumpInput] = useState<string>(String(initialPage));
+  const [isMobileDisplayPanelOpen, setIsMobileDisplayPanelOpen] = useState<boolean>(false);
 
   const {
     settings,
@@ -1659,110 +1661,249 @@ export default function PdfReader({ book, onPageChange, onRegisterSearch }: PdfR
 
         <div className="h-4 w-[1px] mx-0.5 shrink-0" style={{ backgroundColor: 'var(--border-color)' }} />
 
-        {/* Two-Page Spread Quick Toggle */}
+        {/* Mobile compact Display/Zoom panel toggle (< sm) */}
         <button
-          onClick={() => {
-            toggleTwoPageSpread();
-            goeyToast.info(
-              !settings.twoPageSpread ? 'Mode 2 Halaman (Buku Terbuka)' : 'Mode 1 Halaman',
-              { duration: 2000 }
-            );
+          type="button"
+          onClick={() => setIsMobileDisplayPanelOpen((prev) => !prev)}
+          aria-expanded={isMobileDisplayPanelOpen}
+          aria-label="Kontrol Zoom & Tampilan"
+          title="Kontrol Zoom & Tampilan"
+          className="sm:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition-colors cursor-pointer shrink-0"
+          style={{
+            backgroundColor: isMobileDisplayPanelOpen ? 'var(--accent-bg)' : 'transparent',
+            color: isMobileDisplayPanelOpen ? 'var(--accent-text)' : 'var(--text-primary)',
           }}
-          className={`flex items-center gap-1 p-1.5 sm:px-2 sm:py-1 rounded-xl text-xs font-bold border transition-all shrink-0 ${
-            settings.twoPageSpread
-              ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'
-              : 'border-transparent hover:bg-black/5 dark:hover:bg-white/10 opacity-75 hover:opacity-100'
-          }`}
-          title={
-            settings.twoPageSpread
-              ? 'Ganti ke Mode 1 Halaman'
-              : 'Ganti ke Mode 2 Halaman (Buku Terbuka)'
-          }
         >
-          <BookOpen className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline text-[11px]">
-            {settings.twoPageSpread ? '2 Hal' : '1 Hal'}
-          </span>
+          <SlidersHorizontal className="w-4 h-4" />
         </button>
 
-        <div className="h-4 w-[1px] mx-0.5 shrink-0" style={{ backgroundColor: 'var(--border-color)' }} />
+        {/* Desktop / Tablet inline controls (sm+) */}
+        <div className="hidden sm:flex items-center gap-1.5">
+          {/* Two-Page Spread Quick Toggle */}
+          <button
+            onClick={() => {
+              toggleTwoPageSpread();
+              goeyToast.info(
+                !settings.twoPageSpread ? 'Mode 2 Halaman (Buku Terbuka)' : 'Mode 1 Halaman',
+                { duration: 2000 }
+              );
+            }}
+            className={`flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-bold border transition-all shrink-0 cursor-pointer ${
+              settings.twoPageSpread
+                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'
+                : 'border-transparent hover:bg-black/5 dark:hover:bg-white/10 opacity-75 hover:opacity-100'
+            }`}
+            title={
+              settings.twoPageSpread
+                ? 'Ganti ke Mode 1 Halaman'
+                : 'Ganti ke Mode 2 Halaman (Buku Terbuka)'
+            }
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span className="text-[11px]">
+              {settings.twoPageSpread ? '2 Hal' : '1 Hal'}
+            </span>
+          </button>
 
-        {/* Dark Mode Style Toggle */}
-        {settings.theme === 'dark' && (
-          <>
+          <div className="h-4 w-[1px] mx-0.5 shrink-0" style={{ backgroundColor: 'var(--border-color)' }} />
+
+          {/* Dark Mode Style Toggle */}
+          {settings.theme === 'dark' && (
+            <>
+              <button
+                onClick={() =>
+                  setPdfDarkModeStyle(
+                    settings.pdfDarkModeStyle === 'ambient' ? 'invert' : 'ambient'
+                  )
+                }
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold border transition-all shrink-0 whitespace-nowrap cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--accent-bg)',
+                  borderColor: 'var(--accent)',
+                  color: 'var(--accent-text)',
+                }}
+                title="Ganti Mode Tampilan Gelap (Lampu Meja vs Invert Teks)"
+              >
+                {settings.pdfDarkModeStyle === 'ambient' ? (
+                  <>
+                    <Lamp className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                    <span className="text-[11px]">Lampu Meja</span>
+                  </>
+                ) : (
+                  <>
+                    <Moon className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                    <span className="text-[11px]">Invert Halus</span>
+                  </>
+                )}
+              </button>
+              <div className="h-4 w-[1px] mx-0.5 shrink-0" style={{ backgroundColor: 'var(--border-color)' }} />
+            </>
+          )}
+
+          <button
+            onClick={() => applyZoomWithCenter((s) => Math.max(0.35, Number((s - 0.15).toFixed(2))))}
+            className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 shrink-0 cursor-pointer"
+            title="Perkecil"
+            aria-label="Perkecil"
+          >
+            <ZoomOut className="w-4 h-4" />
+          </button>
+
+          <button
+            onClick={() => {
+              const nextFit = pdfFitMode === 'fit-width' ? 'fit-page' : 'fit-width';
+              setPdfFitMode(nextFit);
+              adjustScaleToFit(isTwoPage, nextFit);
+            }}
+            className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-colors shrink-0 cursor-pointer ${
+              pdfFitMode === 'fit-width'
+                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                : 'hover:bg-black/5 dark:hover:bg-white/10'
+            }`}
+            title={pdfFitMode === 'fit-width' ? 'Ubah ke Fit Page' : 'Ubah ke Fit Width'}
+          >
+            {pdfFitMode === 'fit-width' ? 'Fit Width' : 'Fit Page'}
+          </button>
+
+          <button
+            onClick={() => {
+              setPdfFitMode('fit-page');
+              adjustScaleToFit(isTwoPage, 'fit-page');
+            }}
+            className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 shrink-0 cursor-pointer"
+            title="Pas ke Layar"
+            aria-label="Pas ke Layar"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            onClick={() => applyZoomWithCenter((s) => Math.min(3.0, Number((s + 0.15).toFixed(2))))}
+            className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 shrink-0 cursor-pointer"
+            title="Perbesar"
+            aria-label="Perbesar"
+          >
+            <ZoomIn className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Expandable Mobile Bottom Display Panel (< sm) with >= 44px Touch Targets */}
+      {isControlsVisible && isMobileDisplayPanelOpen && (
+        <div
+          role="region"
+          aria-label="Panel Zoom dan Tampilan PDF"
+          className="sm:hidden fixed left-1/2 -translate-x-1/2 z-30 flex flex-wrap items-center justify-center gap-1.5 p-2 rounded-2xl border shadow-xl backdrop-blur-md max-w-[calc(100vw-20px)]"
+          style={{
+            bottom: 'calc(max(0.75rem, env(safe-area-inset-bottom)) + 60px)',
+            backgroundColor: 'var(--bg-surface-elevated)',
+            borderColor: 'var(--border-color)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => applyZoomWithCenter((s) => Math.max(0.35, Number((s - 0.15).toFixed(2))))}
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+            style={{ borderColor: 'var(--border-subtle)' }}
+            aria-label="Perkecil"
+            title="Perkecil"
+          >
+            <ZoomOut className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const nextFit = pdfFitMode === 'fit-width' ? 'fit-page' : 'fit-width';
+              setPdfFitMode(nextFit);
+              adjustScaleToFit(isTwoPage, nextFit);
+            }}
+            className="min-h-[44px] px-3 rounded-xl border text-xs font-bold whitespace-nowrap cursor-pointer"
+            style={{
+              backgroundColor: pdfFitMode === 'fit-width' ? 'var(--accent-bg)' : 'transparent',
+              borderColor: pdfFitMode === 'fit-width' ? 'var(--accent)' : 'var(--border-subtle)',
+              color: pdfFitMode === 'fit-width' ? 'var(--accent-text)' : 'var(--text-primary)',
+            }}
+          >
+            {pdfFitMode === 'fit-width' ? 'Fit Width' : 'Fit Page'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setPdfFitMode('fit-page');
+              adjustScaleToFit(isTwoPage, 'fit-page');
+            }}
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+            style={{ borderColor: 'var(--border-subtle)' }}
+            aria-label="Pas ke Layar"
+            title="Pas ke Layar"
+          >
+            <RotateCcw className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => applyZoomWithCenter((s) => Math.min(3.0, Number((s + 0.15).toFixed(2))))}
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+            style={{ borderColor: 'var(--border-subtle)' }}
+            aria-label="Perbesar"
+            title="Perbesar"
+          >
+            <ZoomIn className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              toggleTwoPageSpread();
+              goeyToast.info(
+                !settings.twoPageSpread ? 'Mode 2 Halaman (Buku Terbuka)' : 'Mode 1 Halaman',
+                { duration: 2000 }
+              );
+            }}
+            className="min-h-[44px] px-3 flex items-center gap-1.5 rounded-xl border text-xs font-bold whitespace-nowrap cursor-pointer"
+            style={{
+              backgroundColor: settings.twoPageSpread ? 'var(--accent-bg)' : 'transparent',
+              borderColor: settings.twoPageSpread ? 'var(--accent)' : 'var(--border-subtle)',
+              color: settings.twoPageSpread ? 'var(--accent-text)' : 'var(--text-primary)',
+            }}
+          >
+            <BookOpen className="w-4 h-4" />
+            <span>{settings.twoPageSpread ? '2 Hal' : '1 Hal'}</span>
+          </button>
+
+          {settings.theme === 'dark' && (
             <button
+              type="button"
               onClick={() =>
                 setPdfDarkModeStyle(
                   settings.pdfDarkModeStyle === 'ambient' ? 'invert' : 'ambient'
                 )
               }
-              className="flex items-center gap-1.5 p-1.5 sm:px-2.5 sm:py-1 rounded-xl text-xs font-bold border transition-all shrink-0 whitespace-nowrap"
+              className="min-h-[44px] px-3 flex items-center gap-1.5 rounded-xl border text-xs font-bold whitespace-nowrap cursor-pointer"
               style={{
                 backgroundColor: 'var(--accent-bg)',
                 borderColor: 'var(--accent)',
                 color: 'var(--accent-text)',
               }}
-              title="Ganti Mode Tampilan Gelap (Lampu Meja vs Invert Teks)"
             >
               {settings.pdfDarkModeStyle === 'ambient' ? (
                 <>
-                  <Lamp className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                  <span className="hidden sm:inline text-[11px]">Lampu Meja</span>
+                  <Lamp className="w-4 h-4" />
+                  <span>Lampu Meja</span>
                 </>
               ) : (
                 <>
-                  <Moon className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-                  <span className="hidden sm:inline text-[11px]">Invert Halus</span>
+                  <Moon className="w-4 h-4" />
+                  <span>Invert Halus</span>
                 </>
               )}
             </button>
-            <div className="h-4 w-[1px] mx-0.5 shrink-0" style={{ backgroundColor: 'var(--border-color)' }} />
-          </>
-        )}
-
-        <button
-          onClick={() => applyZoomWithCenter((s) => Math.max(0.35, Number((s - 0.15).toFixed(2))))}
-          className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
-          title="Perkecil"
-        >
-          <ZoomOut className="w-4 h-4" />
-        </button>
-
-        <button
-          onClick={() => {
-            const nextFit = pdfFitMode === 'fit-width' ? 'fit-page' : 'fit-width';
-            setPdfFitMode(nextFit);
-            adjustScaleToFit(isTwoPage, nextFit);
-          }}
-          className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-colors shrink-0 ${
-            pdfFitMode === 'fit-width'
-              ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-              : 'hover:bg-black/5 dark:hover:bg-white/10'
-          }`}
-          title={pdfFitMode === 'fit-width' ? 'Ubah ke Fit Page' : 'Ubah ke Fit Width'}
-        >
-          {pdfFitMode === 'fit-width' ? 'Fit Width' : 'Fit Page'}
-        </button>
-
-        <button
-          onClick={() => {
-            setPdfFitMode('fit-page');
-            adjustScaleToFit(isTwoPage, 'fit-page');
-          }}
-          className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
-          title="Pas ke Layar"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-        </button>
-
-        <button
-          onClick={() => applyZoomWithCenter((s) => Math.min(3.0, Number((s + 0.15).toFixed(2))))}
-          className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
-          title="Perbesar"
-        >
-          <ZoomIn className="w-4 h-4" />
-        </button>
-      </div>
+          )}
+        </div>
+      )}
 
       {/* JUMP TO PAGE MODAL / SCRUBBER POPOVER */}
       {isJumpOpen && (

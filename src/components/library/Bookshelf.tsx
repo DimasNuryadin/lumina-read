@@ -92,9 +92,13 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
         Boolean((navigator as unknown as { standalone?: boolean }).standalone)
       : false
   );
-  const [isOfflineReady, setIsOfflineReady] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? Boolean(window.__luminaOfflineReady) : false
-  );
+  const [offlineStatus, setOfflineStatus] = useState<{
+    ready: boolean;
+    coreOk: boolean;
+    pdfOk: boolean;
+    epubOk: boolean;
+    failedCount: number;
+  } | null>(() => (typeof window !== 'undefined' ? window.__luminaOfflineStatus ?? null : null));
   const [isBackupModalOpen, setIsBackupModalOpen] = useState<boolean>(false);
   const [isFeedbackModalOpen, setIsFeedbackModalOpen] = useState<boolean>(false);
   const [isStatsModalOpen, setIsStatsModalOpen] = useState<boolean>(false);
@@ -170,7 +174,10 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
 
     const handleOnline = () => setIsOffline(false);
     const handleOffline = () => setIsOffline(true);
-    const handleOfflineReady = () => setIsOfflineReady(true);
+    const handleOfflineStatus = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail) setOfflineStatus(detail);
+    };
     const handleBeforeInstall = (e: Event) => {
       e.preventDefault();
       setInstallPrompt(e as BeforeInstallPromptEvent);
@@ -178,13 +185,13 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
-    window.addEventListener('luminaread:offline-ready', handleOfflineReady);
+    window.addEventListener('luminaread:offline-status', handleOfflineStatus);
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
 
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
-      window.removeEventListener('luminaread:offline-ready', handleOfflineReady);
+      window.removeEventListener('luminaread:offline-status', handleOfflineStatus);
       window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
     };
   }, []);
@@ -435,22 +442,37 @@ export default function Bookshelf({ books, onOpenBook, onRefreshBooks }: Bookshe
                 <WifiOff className="w-3 h-3" />
                 Offline
               </span>
-            ) : (
-              isOfflineReady && (
-                <span
-                  title="Seluruh aset inti tersimpan di perangkat dan siap dibuka tanpa internet"
-                  className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-medium whitespace-nowrap border"
-                  style={{
-                    backgroundColor: 'var(--bg-subtle)',
-                    borderColor: 'var(--border-subtle)',
-                    color: 'var(--text-muted)',
-                  }}
-                >
-                  <Check className="w-2.5 h-2.5 text-emerald-500" />
-                  Siap Offline
-                </span>
-              )
-            )}
+            ) : offlineStatus?.ready ? (
+              <span
+                title="Siap Offline — Inti: OK · PDF: OK · EPUB: OK"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-medium whitespace-nowrap border"
+                style={{
+                  backgroundColor: 'var(--bg-subtle)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-muted)',
+                }}
+              >
+                <Check className="w-2.5 h-2.5 text-emerald-500" />
+                <span className="sm:hidden">Siap</span>
+                <span className="hidden sm:inline">Siap Offline</span>
+              </span>
+            ) : offlineStatus && offlineStatus.failedCount > 0 ? (
+              <button
+                type="button"
+                onClick={() => window.__luminaRetryOfflineCache?.()}
+                title={`Aset offline belum lengkap (PDF: ${offlineStatus.pdfOk ? 'Siap' : 'Belum'}, EPUB: ${offlineStatus.epubOk ? 'Siap' : 'Belum'}). Klik untuk coba lagi.`}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono font-medium whitespace-nowrap border cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--bg-subtle)',
+                  borderColor: 'var(--border-color)',
+                  color: 'var(--accent-text)',
+                }}
+              >
+                <AlertTriangle className="w-2.5 h-2.5 text-amber-500" />
+                <span className="sm:hidden">Coba Lagi</span>
+                <span className="hidden sm:inline">Offline Sebagian · Coba Lagi</span>
+              </button>
+            ) : null}
           </div>
 
           {/* Primary Navigation (Desktop) */}

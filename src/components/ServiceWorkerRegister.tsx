@@ -1,10 +1,21 @@
 'use client';
 
 import { useEffect } from 'react';
+import { loadEpubReader, loadPdfReader } from '@/components/reader/ReaderScreen';
+
+export interface OfflineReadinessStatus {
+  ready: boolean;
+  coreOk: boolean;
+  pdfOk: boolean;
+  epubOk: boolean;
+  failedCount: number;
+}
 
 declare global {
   interface Window {
     __luminaOfflineReady?: boolean;
+    __luminaOfflineStatus?: OfflineReadinessStatus;
+    __luminaRetryOfflineCache?: () => Promise<void>;
   }
 }
 
@@ -41,6 +52,12 @@ function collectCurrentPageStaticUrls(): string[] {
   return Array.from(urls);
 }
 
+function publishOfflineStatus(status: OfflineReadinessStatus) {
+  window.__luminaOfflineReady = status.ready;
+  window.__luminaOfflineStatus = status;
+  window.dispatchEvent(new CustomEvent('luminaread:offline-status', { detail: status }));
+}
+
 export default function ServiceWorkerRegister() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -54,67 +71,116 @@ export default function ServiceWorkerRegister() {
       return;
     }
 
-    const markOfflineReady = () => {
-      window.__luminaOfflineReady = true;
-      window.dispatchEvent(new CustomEvent('luminaread:offline-ready'));
-    };
-
     const handleMessage = (event: MessageEvent) => {
-      if (event.data && event.data.type === 'OFFLINE_READY') {
-        markOfflineReady();
+      const d = event.data;
+      if (d && d.type === 'OFFLINE_STATUS') {
+        publishOfflineStatus({
+          ready: Boolean(d.ready),
+          coreOk: Boolean(d.coreOk),
+          pdfOk: Boolean(d.pdfOk),
+          epubOk: Boolean(d.epubOk),
+          failedCount: Array.isArray(d.failedUrls) ? d.failedUrls.length : 0,
+        });
       }
     };
     navigator.serviceWorker.addEventListener('message', handleMessage);
 
-    const registerSW = async () => {
+    const verifyAndCacheAssets = async () => {
       try {
         await navigator.serviceWorker.register('/sw.js');
         const reg = await navigator.serviceWorker.ready;
         const worker = reg.active || navigator.serviceWorker.controller;
-        if (worker) {
-          worker.postMessage({
-            type: 'CACHE_URLS',
-            urls: collectCurrentPageStaticUrls(),
-          });
-          markOfflineReady();
+        if (!worker) return;
+
+        const coreUrls = collectCurrentPageStaticUrls();
+        const coreSet = new Set(coreUrls);
+
+        let pdfUrls: string[] = [];
+        let epubUrls: string[] = [];
+
+        if (navigator.onLine) {
+          // Warm-load ONLY core reader chunks + pdfjs-dist / epubjs via the exact shared lazy loaders
+          await Promise.allSettled([
+            loadPdfReader(),
+            import('pdfjs-dist'),
+          ]);
+          const afterPdf = collectCurrentPageStaticUrls();
+          pdfUrls = afterPdf.filter((u) => !coreSet.has(u));
+          for (const u of pdfUrls) coreSet.add(u);
+
+          await Promise.allSettled([
+            loadEpubReader(),
+            import('epubjs'),
+          ]);
+          const afterEpub = collectCurrentPageStaticUrls();
+          epubUrls = afterEpub.filter((u) => !coreSet.has(u));
         }
 
-        // Warm-prefetch dynamic PDF/EPUB reader chunks when idle & online
-        // so first-visit offline reading works even before opening a book
-        const warmReaderChunks = () => {
-          if (!navigator.onLine) return;
-          Promise.allSettled([
-            import('@/components/reader/PdfReader'),
-            import('@/components/reader/EpubReader'),
-          ]).then(() => {
-            const activeWorker = reg.active || navigator.serviceWorker.controller;
-            if (activeWorker) {
-              activeWorker.postMessage({
-                type: 'CACHE_URLS',
-                urls: collectCurrentPageStaticUrls(),
-              });
-            }
-          });
-        };
+        const channel = new MessageChannel();
+        const ackPromise = new Promise<OfflineReadinessStatus>((resolve) => {
+          const timer = setTimeout(() => {
+            resolve({
+              ready: false,
+              coreOk: false,
+              pdfOk: false,
+              epubOk: false,
+              failedCount: 1,
+            });
+          }, 15_000);
+          channel.port1.onmessage = (msg) => {
+            clearTimeout(timer);
+            const d = msg.data || {};
+            resolve({
+              ready: Boolean(d.ready),
+              coreOk: Boolean(d.coreOk),
+              pdfOk: Boolean(d.pdfOk),
+              epubOk: Boolean(d.epubOk),
+              failedCount: Array.isArray(d.failedUrls) ? d.failedUrls.length : 0,
+            });
+          };
+        });
 
-        if ('requestIdleCallback' in window) {
-          (
-            window as unknown as {
-              requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => void;
-            }
-          ).requestIdleCallback(warmReaderChunks, { timeout: 3000 });
-        } else {
-          setTimeout(warmReaderChunks, 1200);
-        }
+        worker.postMessage(
+          { type: 'CACHE_AND_VERIFY', coreUrls, pdfUrls, epubUrls },
+          [channel.port2]
+        );
+
+        const status = await ackPromise;
+        publishOfflineStatus(status);
       } catch (err) {
         console.debug('Service Worker registration skipped or failed:', err);
+        publishOfflineStatus({
+          ready: false,
+          coreOk: false,
+          pdfOk: false,
+          epubOk: false,
+          failedCount: 1,
+        });
+      }
+    };
+
+    window.__luminaRetryOfflineCache = verifyAndCacheAssets;
+
+    const scheduleWarmup = () => {
+      if ('requestIdleCallback' in window) {
+        (
+          window as unknown as {
+            requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => void;
+          }
+        ).requestIdleCallback(() => {
+          void verifyAndCacheAssets();
+        }, { timeout: 2000 });
+      } else {
+        setTimeout(() => {
+          void verifyAndCacheAssets();
+        }, 300);
       }
     };
 
     if (document.readyState === 'complete') {
-      registerSW();
+      scheduleWarmup();
     } else {
-      window.addEventListener('load', registerSW, { once: true });
+      window.addEventListener('load', scheduleWarmup, { once: true });
     }
 
     return () => {

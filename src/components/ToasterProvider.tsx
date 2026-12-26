@@ -8,6 +8,7 @@ export default function ToasterProvider() {
   return (
     <GoeyToaster
       position="top-center"
+      offset={68}
       theme="system"
       closeButton={true}
     />

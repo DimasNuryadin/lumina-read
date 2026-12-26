@@ -723,6 +723,7 @@ export async function commitDriveConflictResolution(options: {
   concurrentConflicts: SyncConflict[];
   mergeResult: MergeSnapshotsResult;
   fileId: string;
+  remoteExportedAt?: number;
   syncedAt?: number;
 }> {
   const isOnline =
@@ -745,15 +746,35 @@ export async function commitDriveConflictResolution(options: {
     timeoutMs,
   });
 
-  const baseline = Math.min(
-    options.config.lastSyncAt ?? 0,
-    options.expectedRemoteExportedAt ?? latestRemote.exportedAt
-  );
-  const reMerged = mergeSyncSnapshots({
-    local: options.resolvedSnapshot,
-    remote: latestRemote,
-    lastSyncAt: baseline,
-  });
+  const remoteUnchangedSinceReview =
+    options.expectedRemoteExportedAt !== undefined &&
+    latestRemote.exportedAt === options.expectedRemoteExportedAt;
+
+  let reMerged: MergeSnapshotsResult;
+  if (remoteUnchangedSinceReview) {
+    // Remote snapshot is identical to what the user already reviewed and resolved.
+    // Honor the user's explicit resolution directly without re-triggering old conflicts.
+    reMerged = {
+      mergedBooks: options.resolvedSnapshot.books,
+      mergedBookmarks: options.resolvedSnapshot.bookmarks,
+      mergedAnnotations: options.resolvedSnapshot.annotations,
+      mergedCollections: options.resolvedSnapshot.collections,
+      mergedFlashcards: options.resolvedSnapshot.flashcards,
+      mergedDeletedBookIds: options.resolvedSnapshot.deletedBookIds ?? [],
+      bookIdRemap: {},
+      conflicts: [],
+    };
+  } else {
+    const baseline = Math.min(
+      options.config.lastSyncAt ?? 0,
+      options.expectedRemoteExportedAt ?? 0
+    );
+    reMerged = mergeSyncSnapshots({
+      local: options.resolvedSnapshot,
+      remote: latestRemote,
+      lastSyncAt: baseline,
+    });
+  }
 
   if (reMerged.conflicts.length > 0) {
     return {
@@ -761,6 +782,7 @@ export async function commitDriveConflictResolution(options: {
       concurrentConflicts: reMerged.conflicts,
       mergeResult: reMerged,
       fileId: options.fileId,
+      remoteExportedAt: latestRemote.exportedAt,
     };
   }
 
@@ -799,6 +821,7 @@ export async function commitDriveConflictResolution(options: {
     concurrentConflicts: [],
     mergeResult: reMerged,
     fileId: options.fileId,
+    remoteExportedAt: finalSnapshot.exportedAt,
     syncedAt: finalSnapshot.exportedAt,
   };
 }

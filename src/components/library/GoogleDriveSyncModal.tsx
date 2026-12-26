@@ -223,6 +223,7 @@ export default function GoogleDriveSyncModal({
         setPendingResolution({
           fileId: commitRes.fileId,
           mergeResult: commitRes.mergeResult,
+          remoteExportedAt: commitRes.remoteExportedAt,
         });
         setConflicts(commitRes.concurrentConflicts);
         setStatus('conflict');
